@@ -5,6 +5,7 @@ import {
   ArrowLeft, ShieldCheck, Calendar, Clock, DollarSign,
   Package, RefreshCw, MoreVertical, Pencil, Trash2,
   Loader2, AlertTriangle, Eye, Mail, Bell, Plus, X,
+  Building2, MapPin, User, CheckCircle,
 } from "lucide-react";
 import axios from "axios";
 import { useApp } from "../context/AppContext";
@@ -116,13 +117,14 @@ export default function AMCDetail() {
     setMenuOpen(false);
     setEditForm({
       title: amc.title || "",
-      po_number: amc.po_number || "",
+      plant_name: amc.plant_name || "",
       end_date: amc.end_date?.slice(0, 10) || "",
       last_service_date: amc.last_service_date?.slice(0, 10) || "",
       next_service_date: amc.next_service_date?.slice(0, 10) || "",
       renewal_reminder_days: amc.renewal_reminder_days || 30,
       services_raw: (amc.services || []).join(", "),
       visit_count: amc.visit_count || "",
+      ...Object.fromEntries([1, 2, 3, 4, 5, 6].map(i => [`service_date_${i}`, amc[`service_date_${i}`]?.slice(0, 10) || ""])),
       pumps_count: amc.pumps_count || "",
       per_pump_price: amc.per_pump_price || "",
       total_price: amc.total_price || "",
@@ -174,7 +176,7 @@ export default function AMCDetail() {
         value: parseFloat(editForm.value),
         renewal_reminder_days: parseInt(editForm.renewal_reminder_days),
         services,
-        po_number: editForm.po_number.trim() || undefined,
+        plant_name: editForm.plant_name.trim() || null,
         visit_count: editForm.visit_count ? parseInt(editForm.visit_count) : undefined,
         pumps_count: editForm.pumps_count ? parseInt(editForm.pumps_count) : undefined,
         per_pump_price: editForm.per_pump_price ? parseFloat(editForm.per_pump_price) : undefined,
@@ -188,6 +190,9 @@ export default function AMCDetail() {
       if (editForm.end_date) payload.end_date = editForm.end_date;
       if (editForm.last_service_date) payload.last_service_date = editForm.last_service_date;
       if (editForm.next_service_date) payload.next_service_date = editForm.next_service_date;
+      for (let i = 1; i <= 6; i++) {
+        payload[`service_date_${i}`] = editForm[`service_date_${i}`] || null;
+      }
 
       await axios.put(`${API_BASE_URL}/amc/${id}`, payload, {
         headers: { Authorization: `Bearer ${token}` },
@@ -259,6 +264,16 @@ export default function AMCDetail() {
   const ss = STATUS_STYLES[amc.status] || STATUS_STYLES.Active;
   const daysLeft = amc.days_left ?? Math.ceil((new Date(amc.end_date) - new Date()) / 86400000);
 
+  // Scheduled visits from the AMC calendar (service_date_1..N)
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const visitSchedule = [1, 2, 3, 4, 5, 6]
+    .slice(0, amc.visit_count || 6)
+    .map((no) => ({ no, date: amc[`service_date_${no}`]?.slice(0, 10) }))
+    .filter((v) => v.date)
+    .map((v) => ({ ...v, isPast: v.date < todayStr }));
+  const nextVisit = visitSchedule.find((v) => !v.isPast);
+  if (nextVisit) nextVisit.isNext = true;
+
   return (
     <PageTransition>
       <div className="p-4 md:p-8 max-w-6xl mx-auto space-y-5">
@@ -280,7 +295,9 @@ export default function AMCDetail() {
                 <h1 className="text-xl md:text-2xl font-bold text-gray-900 dark:text-white leading-tight truncate">
                   {amc.title}
                 </h1>
-                <p className="text-sm text-gray-500 dark:text-gray-400">{amc.client_name}</p>
+                <p className="text-sm text-gray-500 dark:text-gray-400">
+                  {amc.client_name}{amc.plant_name ? ` · ${amc.plant_name}` : ""}
+                </p>
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
                 <div
@@ -414,13 +431,29 @@ export default function AMCDetail() {
           <div className="p-5 space-y-3">
             {[
               {
-                label: "PO Number",
-                value: amc.po_number ? (
+                label: "Client Name",
+                value: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Building2 size={13} className="text-blue-500" /> {amc.client_name || "—"}
+                  </span>
+                ),
+              },
+              {
+                label: "Client Plant",
+                value: amc.plant_name ? (
                   <span className="inline-flex items-center gap-1 text-xs bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 px-2.5 py-1 rounded-full font-medium">
-                    <Package size={11} /> {amc.po_number}
+                    <MapPin size={11} /> {amc.plant_name}
                   </span>
                 ) : (
                   "—"
+                ),
+              },
+              {
+                label: "Created By",
+                value: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <User size={13} className="text-gray-400" /> {amc.created_by_name || "—"}
+                  </span>
                 ),
               },
               { label: "Start Date", value: formatDate(amc.start_date) },
@@ -464,6 +497,61 @@ export default function AMCDetail() {
             ))}
           </div>
         </Card>
+
+        {/* Visit Schedule (AMC calendar) */}
+        {visitSchedule.length > 0 && (
+          <Card className="overflow-hidden">
+            <div className="px-5 py-3 bg-gray-50 dark:bg-gray-800/80 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
+              <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">
+                Visit Schedule
+              </p>
+              <span className="text-xs text-gray-400">
+                {visitSchedule.filter(v => v.isPast).length} of {visitSchedule.length} dates passed
+              </span>
+            </div>
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {visitSchedule.map((v) => (
+                <div
+                  key={v.no}
+                  className={`flex items-center gap-3 rounded-xl px-4 py-3 border ${
+                    v.isNext
+                      ? "bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800"
+                      : "bg-gray-50 dark:bg-gray-700/40 border-transparent"
+                  }`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                      v.isPast
+                        ? "bg-emerald-100 dark:bg-emerald-900/30"
+                        : "bg-blue-100 dark:bg-blue-900/30"
+                    }`}
+                  >
+                    {v.isPast ? (
+                      <CheckCircle size={14} className="text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Calendar size={14} className="text-blue-600 dark:text-blue-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs text-gray-400">Visit {v.no}</p>
+                    <p className="text-sm font-semibold text-gray-800 dark:text-white">{formatDate(v.date)}</p>
+                  </div>
+                  <span
+                    className={`ml-auto text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                      v.isNext
+                        ? "bg-blue-600 text-white"
+                        : v.isPast
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-gray-400"
+                    }`}
+                  >
+                    {v.isNext ? "Next" : v.isPast ? "Past" : "Upcoming"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
 
         {/* Services */}
         {amc.services?.length > 0 && (
@@ -552,10 +640,10 @@ export default function AMCDetail() {
                 className="col-span-2"
               />
               <Input
-                label="PO Number"
-                value={editForm.po_number}
-                onChange={ef("po_number")}
-                placeholder="PO-2025-001"
+                label="Client Plant"
+                value={editForm.plant_name}
+                onChange={ef("plant_name")}
+                placeholder="e.g. Pune Plant / Unit 2"
                 className="col-span-2"
               />
               <DatePicker
@@ -635,9 +723,29 @@ export default function AMCDetail() {
               <Input
                 label="Visit Count"
                 type="number"
+                min={0}
+                max={6}
                 value={editForm.visit_count}
                 onChange={ef("visit_count")}
               />
+              {/* Visit schedule editor — one date per visit */}
+              {parseInt(editForm.visit_count) > 0 && (
+                <div className="col-span-2 rounded-xl border border-blue-100 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-900/10 p-3 space-y-2">
+                  <p className="text-xs font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
+                    <Calendar size={12} /> Visit Schedule
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {Array.from({ length: Math.min(parseInt(editForm.visit_count) || 0, 6) }).map((_, i) => (
+                      <DatePicker
+                        key={i + 1}
+                        label={`Visit ${i + 1}`}
+                        value={editForm[`service_date_${i + 1}`]}
+                        onChange={ef(`service_date_${i + 1}`)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
               <Input
                 label="Pumps Count"
                 type="number"

@@ -267,7 +267,7 @@ const STATUS_GRAD = {
 const EMPTY_FORM = {
   client_id:             "",
   title:                 "",
-  po_number:             "",
+  plant_name:            "",
   start_date:            "",
   end_date:              "",
   value:                 "",
@@ -398,7 +398,7 @@ export default function AMC() {
   const openEdit = (amc) => {
     setMenuOpen(null);
     setForm({
-      client_id: amc.client_id || "", title: amc.title || "", po_number: amc.po_number || "",
+      client_id: amc.client_id || "", title: amc.title || "", plant_name: amc.plant_name || "",
       start_date: amc.start_date?.slice(0, 10) || "", end_date: amc.end_date?.slice(0, 10) || "",
       value: amc.value || "", renewal_reminder_days: amc.renewal_reminder_days || 30,
       services_raw: (amc.services || []).join(", "),
@@ -437,7 +437,7 @@ export default function AMC() {
       const payload = {
         title: form.title.trim(), value: parseFloat(form.value),
         renewal_reminder_days: parseInt(form.renewal_reminder_days), services,
-        po_number: form.po_number.trim() || undefined,
+        plant_name: form.plant_name.trim() || undefined,
         visit_count: form.visit_count ? parseInt(form.visit_count) : undefined,
         breakdown_visit_count: form.breakdown_visit_count ? parseInt(form.breakdown_visit_count) : undefined,
         pumps_count: form.pumps_count ? parseInt(form.pumps_count) : undefined,
@@ -529,7 +529,7 @@ export default function AMC() {
         params,
         responseType: "blob",
       });
-      const parts = ["AMC_Report", exportYear, exportStatus].filter(Boolean).join("_");
+      const parts = ["AMC_Visit_Calendar", exportYear, exportStatus].filter(Boolean).join("_");
       const url = window.URL.createObjectURL(new Blob([res.data]));
       const a   = document.createElement("a");
       a.href     = url;
@@ -643,10 +643,10 @@ export default function AMC() {
                         </div>
                       </div>
 
-                      {amc.po_number && (
+                      {amc.plant_name && (
                         <div className="mb-3">
                           <span className="inline-flex items-center gap-1 text-xs bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 px-2.5 py-1 rounded-full font-medium">
-                            <Package size={11} /> {amc.po_number}
+                            <MapPin size={11} /> {amc.plant_name}
                           </span>
                         </div>
                       )}
@@ -696,7 +696,7 @@ export default function AMC() {
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Contract Info</p>
               <ClientAutocomplete clients={clients} value={form.client_id} onChange={(id) => setForm(p => ({ ...p, client_id: id }))} required />
               <Input label="Contract Title" value={form.title} onChange={f("title")} required />
-              <Input label="PO Number" value={form.po_number} onChange={f("po_number")} placeholder="PO-2025-001" />
+              <Input label="Client Plant" value={form.plant_name} onChange={f("plant_name")} placeholder="e.g. Pune Plant / Unit 2" />
             </div>
 
             {/* ── 2. Duration ── */}
@@ -908,7 +908,7 @@ export default function AMC() {
         {/* Export Excel Modal */}
         <Modal isOpen={exportOpen} onClose={() => setExportOpen(false)} title="Export AMC Report" size="sm">
           <div className="space-y-4">
-            <p className="text-sm text-gray-500 dark:text-gray-400">Download an Excel report of AMC contracts with optional filters.</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Download the AMC visit calendar — one row per scheduled visit date from each contract.</p>
             <div className="space-y-3">
               <Select label="Status" value={exportStatus} onChange={e => setExportStatus(e.target.value)}
                 options={[
@@ -917,7 +917,7 @@ export default function AMC() {
                   { value: "Expiring Soon", label: "Expiring Soon" },
                   { value: "Expired", label: "Expired" },
                 ]} />
-              <Select label="Year (contract start year)" value={exportYear} onChange={e => setExportYear(e.target.value)}
+              <Select label="Year (visit date)" value={exportYear} onChange={e => setExportYear(e.target.value)}
                 options={[
                   { value: "", label: "All Years" },
                   ...[currentYear - 1, currentYear, currentYear + 1].map(y => ({ value: y, label: String(y) })),

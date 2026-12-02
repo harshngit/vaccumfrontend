@@ -290,6 +290,10 @@ export default function JobDetail() {
               <div className="grid grid-cols-2 gap-4">
                 {[
                   { icon: Building2, label: "Client",         value: job.client_name     || "—" },
+                  ...(job.amc_id ? [
+                    { icon: MapPin,    label: "Client Plant",   value: job.amc_plant_name  || "—" },
+                    { icon: Briefcase, label: "AMC",            value: `${job.amc_id}${job.amc_title ? ` — ${job.amc_title}` : ""}` },
+                  ] : []),
                   {
                     icon: User,
                     label: job.technicians?.length > 1 ? "Technicians" : "Technician",

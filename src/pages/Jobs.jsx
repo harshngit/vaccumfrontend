@@ -1003,7 +1003,7 @@ export default function Jobs() {
                         )}
                         {job.amc_id && (
                           <span className="flex items-center gap-1.5 text-purple-500 font-medium">
-                            <ShieldCheck size={11} className="flex-shrink-0" />{job.amc_title || "AMC"}
+                            <ShieldCheck size={11} className="flex-shrink-0" />{job.amc_title || "AMC"}{job.amc_plant_name ? ` · ${job.amc_plant_name}` : ""}
                           </span>
                         )}
                         {job.amount > 0 && (
@@ -1156,13 +1156,14 @@ export default function Jobs() {
               <div className="col-span-2">
                 <Select label="Linked AMC Contract" placeholder="— Not linked —" value={form.amc_id}
                   onChange={e => setForm(p => ({ ...p, amc_id: e.target.value }))} searchable
-                  options={amcContracts.map(a => ({ value: a.id, label: `${a.id}${a.po_number ? ` | PO: ${a.po_number}` : ""} — ${a.title}` }))} />
+                  options={amcContracts.map(a => ({ value: a.id, label: `${a.id} — ${a.client_name || ""}${a.plant_name ? ` (${a.plant_name})` : ""} — ${a.title}` }))} />
                 {form.amc_id && (() => {
                   const sel = amcContracts.find(a => a.id === form.amc_id);
                   if (!sel) return null;
                   return (
                     <div className="mt-2 flex flex-wrap gap-2 items-center">
-                      {sel.po_number && <span className="inline-flex items-center gap-1 text-xs bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 px-2.5 py-1 rounded-full font-medium">PO: {sel.po_number}</span>}
+                      {sel.client_name && <span className="inline-flex items-center gap-1 text-xs bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 px-2.5 py-1 rounded-full font-medium">Client: {sel.client_name}</span>}
+                      {sel.plant_name && <span className="inline-flex items-center gap-1 text-xs bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 px-2.5 py-1 rounded-full font-medium">Plant: {sel.plant_name}</span>}
                       <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${sel.status === "Active" ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600" : sel.status === "Expiring Soon" ? "bg-amber-50 dark:bg-amber-900/20 text-amber-600" : "bg-gray-100 dark:bg-gray-700 text-gray-500"}`}>{sel.status}</span>
                       {sel.end_date && <span className="text-xs text-gray-400">Expires: {sel.end_date.slice(0, 10)}</span>}
                     </div>
