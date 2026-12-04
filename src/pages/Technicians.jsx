@@ -542,8 +542,8 @@ export default function Technicians() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <Input label="Full Name" value={form.name} onChange={f("name")} placeholder="Ravi Kumar" required className="col-span-2" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input label="Full Name" value={form.name} onChange={f("name")} placeholder="Ravi Kumar" required className="col-span-full" />
                 <Input label="Email" type="email" value={form.email} onChange={f("email")} placeholder="ravi@ism.com" />
                 <Input label="Phone" value={form.phone} onChange={f("phone")} placeholder="9876543210" required />
                 <Select
@@ -555,7 +555,7 @@ export default function Technicians() {
                   searchable
                 />
                 <Select label="Status" value={form.status} onChange={f("status")} options={STATUSES} searchable />
-                <DatePicker label="Join Date" value={form.join_date} onChange={f("join_date")} className="col-span-2" />
+                <DatePicker label="Join Date" value={form.join_date} onChange={f("join_date")} className="col-span-full" />
               </div>
 
               {!editId && (

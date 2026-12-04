@@ -13,6 +13,7 @@ import {
   PageTransition, Card, Badge, Button, Modal, Input,
   Select, DatePicker, SectionHeader, EmptyState, useToast, Toast
 } from "../components/ui";
+import { PlantPicker, PlantSummary, NATURES, natureFromVisitCount } from "../components/visitShared";
 
 const API_BASE_URL = "https://api.vdtil.com/api";
 
@@ -33,7 +34,7 @@ function autoServiceDates(startDate, endDate, visitCount) {
     result[`service_date_1`] = d.toISOString().slice(0, 10);
   } else {
     const interval = Math.max(1, Math.round(totalMonths / visits));
-    for (let i = 1; i <= Math.min(visits, 6); i++) {
+    for (let i = 1; i <= Math.min(visits, 8); i++) {
       const d = new Date(start);
       d.setMonth(d.getMonth() + interval * i);
       if (d > end) d.setTime(end.getTime()); // clamp to end date
@@ -267,7 +268,7 @@ const STATUS_GRAD = {
 const EMPTY_FORM = {
   client_id:             "",
   title:                 "",
-  plant_name:            "",
+  plant_id:              "",
   start_date:            "",
   end_date:              "",
   value:                 "",
@@ -282,6 +283,8 @@ const EMPTY_FORM = {
   gst_percent:           "",
   service_date_1: "", service_date_2: "", service_date_3: "",
   service_date_4: "", service_date_5: "", service_date_6: "",
+  service_date_7: "", service_date_8: "",
+  nature: "", po_number: "",
   breakdown_visit_count: "",
   pumps: [],
 };
@@ -378,13 +381,16 @@ export default function AMC() {
         updated.end_date = end.toISOString().slice(0, 10);
       }
 
+      // Visit count suggests the nature (still editable)
+      if (field === 'visit_count') updated.nature = natureFromVisitCount(value);
+
       // Auto-space service dates and fill next / last service dates
       if (['start_date', 'end_date', 'visit_count'].includes(field)) {
         const sd = autoServiceDates(updated.start_date, updated.end_date, updated.visit_count);
         Object.assign(updated, sd);
 
         const visits   = parseInt(updated.visit_count) || 0;
-        const lastKey  = `service_date_${Math.min(visits, 6)}`;
+        const lastKey  = `service_date_${Math.min(visits, 8)}`;
         if (sd.service_date_1) updated.next_service_date = sd.service_date_1;
         if (sd[lastKey])       updated.last_service_date = sd[lastKey];
       }
@@ -393,12 +399,13 @@ export default function AMC() {
     });
   };
 
-  const openAdd = () => { setForm(EMPTY_FORM); setEditId(null); setModalOpen(true); };
+  const [selectedPlant, setSelectedPlant] = useState(null);
+  const openAdd = () => { setForm(EMPTY_FORM); setSelectedPlant(null); setEditId(null); setModalOpen(true); };
 
   const openEdit = (amc) => {
     setMenuOpen(null);
     setForm({
-      client_id: amc.client_id || "", title: amc.title || "", plant_name: amc.plant_name || "",
+      client_id: amc.client_id || "", title: amc.title || "", plant_id: amc.plant_id ? String(amc.plant_id) : "",
       start_date: amc.start_date?.slice(0, 10) || "", end_date: amc.end_date?.slice(0, 10) || "",
       value: amc.value || "", renewal_reminder_days: amc.renewal_reminder_days || 30,
       services_raw: (amc.services || []).join(", "),
@@ -413,6 +420,9 @@ export default function AMC() {
       service_date_4: amc.service_date_4?.slice(0, 10) || "",
       service_date_5: amc.service_date_5?.slice(0, 10) || "",
       service_date_6: amc.service_date_6?.slice(0, 10) || "",
+      service_date_7: amc.service_date_7?.slice(0, 10) || "",
+      service_date_8: amc.service_date_8?.slice(0, 10) || "",
+      nature: amc.nature || "", po_number: amc.po_number || "",
       breakdown_visit_count: amc.breakdown_visit_count || "",
       pumps: (amc.pumps || []).map(p => ({ serial_number: p.serial_number || "", model_number: p.model_number || "" })),
     });
@@ -433,11 +443,15 @@ export default function AMC() {
       if (end && form.last_service_date > end) { showToast("Last service date cannot be after the end date", "error"); setSubmitting(false); return; }
     }
 
+    if (!editId && !form.plant_id) { showToast("Select or add the client plant", "error"); setSubmitting(false); return; }
+
     try {
       const payload = {
         title: form.title.trim(), value: parseFloat(form.value),
         renewal_reminder_days: parseInt(form.renewal_reminder_days), services,
-        plant_name: form.plant_name.trim() || undefined,
+        plant_id: form.plant_id ? parseInt(form.plant_id) : undefined,
+        nature: form.nature || undefined,
+        po_number: form.po_number.trim() || undefined,
         visit_count: form.visit_count ? parseInt(form.visit_count) : undefined,
         breakdown_visit_count: form.breakdown_visit_count ? parseInt(form.breakdown_visit_count) : undefined,
         pumps_count: form.pumps_count ? parseInt(form.pumps_count) : undefined,
@@ -450,7 +464,7 @@ export default function AMC() {
       };
 
       // Include whichever service dates are filled in
-      for (let i = 1; i <= 6; i++) {
+      for (let i = 1; i <= 8; i++) {
         if (form[`service_date_${i}`]) payload[`service_date_${i}`] = form[`service_date_${i}`];
       }
 
@@ -467,7 +481,8 @@ export default function AMC() {
         if (form.last_service_date) payload.last_service_date = form.last_service_date;
         if (form.next_service_date) payload.next_service_date = form.next_service_date;
         const createRes = await axios.post(`${API_BASE_URL}/amc`, payload, { headers: { Authorization: `Bearer ${token}` } });
-        showToast("AMC contract created!");
+        const synced = createRes.data?.data?.visit_sync?.created;
+        showToast(synced ? `AMC created — ${synced} visit${synced > 1 ? "s" : ""} added to Visit Schedule` : "AMC contract created!");
         const created = createRes.data?.data;
         setModalOpen(false);
         fetchContracts();
@@ -516,20 +531,23 @@ export default function AMC() {
     }
   };
 
-  const handleExport = async () => {
-    setExporting(true);
+  // full = one workbook with every sheet (register, Calender, Visit Planner, Visit Schedule …)
+  const handleExport = async (full = false) => {
+    setExporting(full ? "full" : "excel");
     try {
       const token = localStorage.getItem("token");
       const params = {};
       if (exportStatus)   params.status    = exportStatus;
+      params.fy = 1;
       if (exportYear)     params.year      = exportYear;
       if (exportClientId) params.client_id = exportClientId;
-      const res = await axios.get(`${API_BASE_URL}/amc/export/excel`, {
+      const res = await axios.get(`${API_BASE_URL}/amc/export/${full ? "full" : "excel"}`, {
         headers: { Authorization: `Bearer ${token}` },
         params,
         responseType: "blob",
       });
-      const parts = ["AMC_Visit_Calendar", exportYear, exportStatus].filter(Boolean).join("_");
+      const fyStart = parseInt(exportYear) || currentFyStart;
+      const parts = ["AMC_Calendar", `FY${String(fyStart).slice(2)}-${String(fyStart + 1).slice(2)}`, exportStatus, full ? "Full" : ""].filter(Boolean).join("_");
       const url = window.URL.createObjectURL(new Blob([res.data]));
       const a   = document.createElement("a");
       a.href     = url;
@@ -549,6 +567,7 @@ export default function AMC() {
   const totalValue = contracts.reduce((s, a) => s + Number(a.value || 0), 0);
   const STATUS_TABS = ["All", "Active", "Expiring Soon", "Expired"];
   const currentYear = new Date().getFullYear();
+  const currentFyStart = new Date().getMonth() >= 3 ? currentYear : currentYear - 1;
 
   return (
     <PageTransition>
@@ -557,6 +576,7 @@ export default function AMC() {
           title="AMC Contracts"
           subtitle={`Total portfolio: ₹${(totalValue / 100000).toFixed(1)}L`}
           action={<div className="flex gap-2">
+            <Button variant="secondary" onClick={() => navigate("/calendar")}><Calendar size={15} /> AMC Calendar</Button>
             <Button variant="secondary" onClick={() => setExportOpen(true)}><Download size={15} /> Export</Button>
             {canEdit && <Button onClick={openAdd}><Plus size={16} /> New AMC</Button>}
           </div>}
@@ -644,10 +664,16 @@ export default function AMC() {
                       </div>
 
                       {amc.plant_name && (
-                        <div className="mb-3">
+                        <div className="mb-3 space-y-1">
                           <span className="inline-flex items-center gap-1 text-xs bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 px-2.5 py-1 rounded-full font-medium">
-                            <MapPin size={11} /> {amc.plant_name}
+                            <Building2 size={11} /> {amc.plant_name}
                           </span>
+                          {amc.plant_location && (
+                            <p className="text-xs text-gray-500 dark:text-gray-400 flex items-start gap-1"><MapPin size={11} className="mt-0.5 flex-shrink-0" /><span className="line-clamp-1">{amc.plant_location}</span></p>
+                          )}
+                          {amc.contact_person && (
+                            <p className="text-xs text-gray-500 dark:text-gray-400">Contact: {amc.contact_person}{amc.contact_phone ? ` · ${amc.contact_phone}` : ""}</p>
+                          )}
                         </div>
                       )}
 
@@ -694,15 +720,34 @@ export default function AMC() {
             {/* ── 1. Client & Contract Info ── */}
             <div className="space-y-3">
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Contract Info</p>
-              <ClientAutocomplete clients={clients} value={form.client_id} onChange={(id) => setForm(p => ({ ...p, client_id: id }))} required />
+              <ClientAutocomplete clients={clients} value={form.client_id} onChange={(id) => { setForm(p => ({ ...p, client_id: id, plant_id: "" })); setSelectedPlant(null); }} required />
+              <PlantPicker
+                clientId={form.client_id}
+                value={form.plant_id}
+                label="Plant Name"
+                required
+                onChange={(plant) => { setForm(p => ({ ...p, plant_id: plant ? String(plant.id) : "" })); setSelectedPlant(plant); }}
+              />
+              {selectedPlant && (
+                <PlantSummary
+                  location={selectedPlant.location}
+                  contactPerson={selectedPlant.contact_person}
+                  contactPhone={selectedPlant.contact_phone}
+                  contactEmail={selectedPlant.contact_email}
+                  region={selectedPlant.region}
+                />
+              )}
               <Input label="Contract Title" value={form.title} onChange={f("title")} required />
-              <Input label="Client Plant" value={form.plant_name} onChange={f("plant_name")} placeholder="e.g. Pune Plant / Unit 2" />
+              <div>
+                <Input label="PO No." value={form.po_number} onChange={f("po_number")} placeholder="e.g. 4540382580" />
+                <p className="text-xs text-gray-400 mt-1 pl-1">Shown only in the AMC Register Excel.</p>
+              </div>
             </div>
 
             {/* ── 2. Duration ── */}
             <div className="space-y-3">
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Contract Period</p>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <DatePicker label="Start Date" value={form.start_date} onChange={f("start_date")} required />
                 <div>
                   <DatePicker label="End Date" value={form.end_date} onChange={f("end_date")} required />
@@ -716,7 +761,7 @@ export default function AMC() {
             {/* ── 3. Service Planning ── */}
             <div className="space-y-3">
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Service Planning</p>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <Select label="Visit Count" value={form.visit_count} onChange={f("visit_count")}
                   options={[
                     { value: "", label: "Select visits" },
@@ -726,8 +771,12 @@ export default function AMC() {
                     { value: 4, label: "4 visits" },
                     { value: 5, label: "5 visits" },
                     { value: 6, label: "6 visits" },
+                    { value: 7, label: "7 visits" },
+                    { value: 8, label: "8 visits" },
                   ]}
                 />
+                <Select label="Nature" value={form.nature} onChange={f("nature")}
+                  options={[{ value: "", label: "Select" }, ...NATURES.map(n => ({ value: n, label: n }))]} />
                 <Input label="Breakdown Visit Count" type="number" min={0} value={form.breakdown_visit_count} onChange={f("breakdown_visit_count")} placeholder="e.g. 2" />
                 <Select label="Renewal Reminder" value={form.renewal_reminder_days} onChange={f("renewal_reminder_days")}
                   options={[{ value: 15, label: "15 days" }, { value: 30, label: "30 days" }, { value: 60, label: "60 days" }, { value: 90, label: "90 days" }]}
@@ -748,7 +797,7 @@ export default function AMC() {
                     )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    {Array.from({ length: Math.min(parseInt(form.visit_count) || 0, 6) }).map((_, i) => (
+                    {Array.from({ length: Math.min(parseInt(form.visit_count) || 0, 8) }).map((_, i) => (
                       <DatePicker
                         key={i + 1}
                         label={`Visit ${i + 1}`}
@@ -803,7 +852,7 @@ export default function AMC() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <DatePicker label="Last Service Date" value={form.last_service_date} onChange={f("last_service_date")} />
                   {form.last_service_date && parseInt(form.visit_count) > 0 && (
@@ -822,7 +871,7 @@ export default function AMC() {
             {/* ── 4. Pricing ── */}
             <div className="space-y-3">
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Pricing</p>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Input label="Pumps Count" type="number" value={form.pumps_count} onChange={f("pumps_count")} />
                 <Input label="Per Pump Price (₹)" type="number" value={form.per_pump_price} onChange={f("per_pump_price")} />
                 <Input label="Total Price (₹)" type="number" value={form.total_price} readOnly />
@@ -908,7 +957,7 @@ export default function AMC() {
         {/* Export Excel Modal */}
         <Modal isOpen={exportOpen} onClose={() => setExportOpen(false)} title="Export AMC Report" size="sm">
           <div className="space-y-4">
-            <p className="text-sm text-gray-500 dark:text-gray-400">Download the AMC visit calendar — one row per scheduled visit date from each contract.</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400"><b>Full Export</b> = one workbook in the office format: register (e.g. &quot;26-27&quot;), Calender (per pump), Visit Planner (this week + 6 weeks), Visit Schedule, Month View and Region. <b>AMC Calendar only</b> skips the planner and schedule.</p>
             <div className="space-y-3">
               <Select label="Status" value={exportStatus} onChange={e => setExportStatus(e.target.value)}
                 options={[
@@ -917,17 +966,20 @@ export default function AMC() {
                   { value: "Expiring Soon", label: "Expiring Soon" },
                   { value: "Expired", label: "Expired" },
                 ]} />
-              <Select label="Year (visit date)" value={exportYear} onChange={e => setExportYear(e.target.value)}
+              <Select label="Financial Year (Apr–Mar)" value={exportYear} onChange={e => setExportYear(e.target.value)}
                 options={[
-                  { value: "", label: "All Years" },
-                  ...[currentYear - 1, currentYear, currentYear + 1].map(y => ({ value: y, label: String(y) })),
+                  { value: "", label: `Current (FY ${String(currentFyStart).slice(2)}-${String(currentFyStart + 1).slice(2)})` },
+                  ...[currentFyStart - 1, currentFyStart, currentFyStart + 1].map(y => ({ value: y, label: `FY ${String(y).slice(2)}-${String(y + 1).slice(2)}` })),
                 ]} />
               <Select label="Client" value={exportClientId} onChange={e => setExportClientId(e.target.value)} searchable
                 options={[{ value: "", label: "All Clients" }, ...clients.map(c => ({ value: c.id, label: c.name }))]} />
             </div>
             <div className="flex gap-3 pt-1">
-              <Button className="flex-1" onClick={handleExport} disabled={exporting}>
-                {exporting ? <><Loader2 size={15} className="animate-spin" /> Exporting…</> : <><Download size={15} /> Download Excel</>}
+              <Button className="flex-1" onClick={() => handleExport(true)} disabled={!!exporting}>
+                {exporting === "full" ? <><Loader2 size={15} className="animate-spin" /> Exporting…</> : <><Download size={15} /> Full Export</>}
+              </Button>
+              <Button variant="secondary" onClick={() => handleExport(false)} disabled={!!exporting}>
+                {exporting === "excel" ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} AMC Calendar only
               </Button>
               <Button variant="secondary" onClick={() => setExportOpen(false)}>Cancel</Button>
             </div>

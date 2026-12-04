@@ -5,7 +5,7 @@ import {
   Plus, Briefcase, ArrowRight, Calendar, User, X,
   CheckCircle, Loader2, Upload, MoreVertical, Eye,
   Camera, ShieldCheck, Download, Building2, MapPin, Search, UserCog, Trash2, AlertTriangle, XCircle,
-  ChevronLeft, ChevronRight,
+  ChevronLeft, ChevronRight, Pencil, Phone,
 } from "lucide-react";
 import axios from "axios";
 import { useApp } from "../context/AppContext";
@@ -13,6 +13,9 @@ import {
   PageTransition, Card, Badge, Button, Modal, Input,
   Select, DatePicker, Textarea, SectionHeader, EmptyState, useToast, Toast,
 } from "../components/ui";
+import {
+  MultiTechPicker, PlantPicker, VisitStatusBadge, VisitEditModal, VISIT_STATUSES, PumpChecklist,
+} from "../components/visitShared";
 
 const API_BASE_URL = "https://api.vdtil.com/api";
 
@@ -42,6 +45,8 @@ const EMPTY_FORM = {
   priority: "Medium", category: "Service",
   description: "", date_mode: "single", scheduled_date: "", start_date: "", end_date: "", amount: "",
   amc_id: "",
+  plant_id: "", plant_location: "", contact_person: "", contact_phone: "",
+  visit_status: "Planned", remarks: "",
 };
 
 // eslint-disable-next-line no-unused-vars
@@ -170,144 +175,6 @@ function ActionMenu({ items, onClose }) {
         </button>
       ))}
     </motion.div>
-  );
-}
-
-function MultiTechPicker({ value, onChange }) {
-  const [query, setQuery]               = useState("");
-  const [debouncedQuery, setDebouncedQ] = useState("");
-  const [results, setResults]           = useState([]);
-  const [fetching, setFetching]         = useState(false);
-  const [open, setOpen]                 = useState(false);
-  const [selectedTechs, setSelectedTechs] = useState([]);
-  const containerRef = useRef();
-  const inputRef = useRef();
-
-  useEffect(() => {
-    const handler = (e) => { if (containerRef.current && !containerRef.current.contains(e.target)) setOpen(false); };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedQ(query), 350);
-    return () => clearTimeout(t);
-  }, [query]);
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    (async () => {
-      setFetching(true);
-      try {
-        const token = localStorage.getItem("token");
-        const params = { limit: 25 };
-        if (debouncedQuery.trim()) params.search = debouncedQuery.trim();
-        const res = await axios.get(`${API_BASE_URL}/technicians`, {
-          headers: { Authorization: `Bearer ${token}` }, params,
-        });
-        if (!cancelled) setResults(res.data.data || res.data.technicians || []);
-      } catch {
-        if (!cancelled) setResults([]);
-      } finally {
-        if (!cancelled) setFetching(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [debouncedQuery, open]);
-
-  const selectedIds = value.map(String);
-  const filtered = results.filter(t => !selectedIds.includes(String(t.id)));
-
-  const add = (t) => {
-    onChange([...value, String(t.id)]);
-    setSelectedTechs(prev => [...prev.filter(s => String(s.id) !== String(t.id)), t]);
-    setQuery("");
-    setOpen(true);
-    setTimeout(() => inputRef.current?.focus(), 0);
-  };
-  const remove = (id) => {
-    onChange(value.filter(v => String(v) !== String(id)));
-    setSelectedTechs(prev => prev.filter(s => String(s.id) !== String(id)));
-  };
-
-  const selectedDisplay = selectedTechs.filter(t => selectedIds.includes(String(t.id)));
-
-  return (
-    <div className="relative col-span-2" ref={containerRef}>
-      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-        Assign Technicians
-      </label>
-
-      {selectedDisplay.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 mb-1.5">
-          {selectedDisplay.map(t => (
-            <span key={t.id} className="inline-flex items-center gap-1 text-xs bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 px-2.5 py-1 rounded-full font-medium">
-              {t.name}
-              <button type="button" onMouseDown={e => { e.preventDefault(); remove(t.id); }} className="hover:text-blue-900 dark:hover:text-blue-100 ml-0.5">
-                <X size={11} />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-
-      <div className={`relative flex items-center rounded-xl border transition-all ${
-        open ? "border-blue-500 ring-2 ring-blue-500/20 bg-white dark:bg-gray-800"
-             : "border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"
-      }`}>
-        <Search size={14} className="absolute left-3 text-gray-400 pointer-events-none shrink-0" />
-        <input
-          ref={inputRef}
-          type="text"
-          value={query}
-          autoComplete="off"
-          onChange={e => { setQuery(e.target.value); setOpen(true); }}
-          onFocus={() => setOpen(true)}
-          placeholder={value.length > 0 ? "Add more technicians…" : "Search and select technicians…"}
-          className="w-full pl-9 pr-8 py-2 bg-transparent text-sm text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none"
-        />
-        {fetching && <Loader2 size={13} className="absolute right-3 text-blue-400 animate-spin shrink-0" />}
-      </div>
-
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 4, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: 0.1 }}
-            className="absolute z-[100] left-0 right-0 mt-1 bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl shadow-xl overflow-hidden"
-          >
-            <div className="max-h-52 overflow-y-auto py-1">
-              {fetching && filtered.length === 0 ? (
-                <div className="px-4 py-6 text-sm text-gray-400 text-center flex items-center justify-center gap-2"><Loader2 size={14} className="animate-spin" /> Searching…</div>
-              ) : filtered.length === 0 ? (
-                <p className="px-4 py-3 text-sm text-gray-400 text-center">
-                  {query.trim() ? `No technicians match "${query}"` : "No technicians found"}
-                </p>
-              ) : (
-                filtered.map(t => (
-                  <div
-                    key={t.id}
-                    onMouseDown={e => { e.preventDefault(); add(t); }}
-                    className="px-4 py-2.5 cursor-pointer hover:bg-blue-50 dark:hover:bg-blue-900/20 flex items-center gap-2.5 transition-colors"
-                  >
-                    <div className="w-7 h-7 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center flex-shrink-0">
-                      <UserCog size={13} className="text-blue-600 dark:text-blue-400" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{t.name}</p>
-                      {t.specialization && <p className="text-xs text-gray-400 truncate">{t.specialization}</p>}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
   );
 }
 
@@ -571,6 +438,8 @@ export default function Jobs() {
   const [closingJob, setClosingJob]     = useState(null);
   const [verifyImages, setVerifyImages] = useState([]);
   const [closing, setClosing]           = useState(false);
+  const [closePumps, setClosePumps]     = useState([]);
+  const [closePumpIds, setClosePumpIds] = useState([]);
   const fileRef = useRef();
 
   const [deleteJob, setDeleteJob]   = useState(null);
@@ -594,12 +463,20 @@ export default function Jobs() {
   const [exportStatus, setExportStatus]   = useState("");
   const [exportCategory, setExportCategory] = useState("");
   const [exportDay, setExportDay]         = useState("");
+  const [exportMode, setExportMode]       = useState("month"); // month | range
+  const [exportFrom, setExportFrom]       = useState("");
+  const [exportTo, setExportTo]           = useState("");
+  const [exportVisitStatus, setExportVisitStatus] = useState("");
+  const [exportClientId, setExportClientId] = useState("");
+
+  const [visitFilter, setVisitFilter] = useState("All");
+  const [editJob, setEditJob]         = useState(null);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { fetchJobs(); fetchClients(); fetchTechnicians(); fetchAmcContracts(); }, []);
 
   // Reset to page 1 whenever the active tab changes
-  useEffect(() => { setPage(1); }, [filter]);
+  useEffect(() => { setPage(1); }, [filter, visitFilter]);
 
   // Derive stable primitive keys — effect only re-runs when content actually changes
   const _techIdsKey = form.technician_ids.join(",");
@@ -676,6 +553,9 @@ export default function Jobs() {
     if (form.date_mode === "range" && form.start_date && !form.end_date) {
       showToast("End date is required when using a date range", "error"); return;
     }
+    if (!form.plant_location.trim() || !form.contact_person.trim()) {
+      showToast("Plant location and client user name are required", "error"); return;
+    }
     setSubmitting(true);
     try {
       const token = localStorage.getItem("token");
@@ -684,6 +564,12 @@ export default function Jobs() {
       if (form.description) payload.description = form.description.trim();
       if (form.amount)      payload.amount      = parseFloat(form.amount);
       if (form.amc_id)      payload.amc_id      = form.amc_id;
+      if (form.plant_id)    payload.plant_id    = parseInt(form.plant_id);
+      payload.plant_location = form.plant_location.trim();
+      payload.contact_person = form.contact_person.trim();
+      if (form.contact_phone.trim()) payload.contact_phone = form.contact_phone.trim();
+      if (form.remarks.trim())       payload.remarks       = form.remarks.trim();
+      payload.visit_status = form.visit_status;
       if (form.date_mode === "single") {
         if (form.scheduled_date) payload.scheduled_date = form.scheduled_date;
       } else {
@@ -711,7 +597,20 @@ export default function Jobs() {
     if (job.status === "In Progress") {
       setClosingJob(job);
       setVerifyImages([]);
+      setClosePumps([]);
+      setClosePumpIds([]);
       setCloseModal(true);
+      // AMC visit: load the contract's pumps so the serviced ones can be ticked
+      if (job.amc_id) {
+        const token = localStorage.getItem("token");
+        axios.get(`${API_BASE_URL}/jobs/${job.id}`, { headers: { Authorization: `Bearer ${token}` } })
+          .then(res => {
+            const pumps = res.data?.data?.amc_pumps || [];
+            setClosePumps(pumps);
+            setClosePumpIds(pumps.map(p => p.id));
+          })
+          .catch(() => {});
+      }
       return;
     }
     doAdvance(job, next);
@@ -772,7 +671,9 @@ export default function Jobs() {
     if (verifyImages.some(im => im.error)) { showToast("Some images failed. Please retry.", "error"); setClosing(false); return; }
     try {
       const token = localStorage.getItem("token");
-      await axios.patch(`${API_BASE_URL}/jobs/${closingJob.id}/status`, { status: "Closed" }, { headers: { Authorization: `Bearer ${token}` } });
+      await axios.patch(`${API_BASE_URL}/jobs/${closingJob.id}/status`,
+        { status: "Closed", ...(closePumps.length ? { pump_ids: closePumpIds } : {}) },
+        { headers: { Authorization: `Bearer ${token}` } });
       showToast(`Job ${closingJob.id} closed!`);
       setCloseModal(false); setClosingJob(null); setVerifyImages([]);
       fetchJobs();
@@ -787,8 +688,34 @@ export default function Jobs() {
     setExporting(true);
     try {
       const token = localStorage.getItem("token");
-      const params = { month: exportMonth, year: exportYear };
-      if (exportDay)      params.day           = exportDay;
+      // Visit Planner: technicians × days
+      if (exportMode === "planner") {
+        const params = {};
+        if (exportFrom)   params.from_date     = exportFrom;
+        if (exportTo)     params.to_date       = exportTo;
+        if (exportTechId) params.technician_id = exportTechId;
+        const res = await axios.get(`${API_BASE_URL}/reports/visit-planner/excel`, {
+          headers: { Authorization: `Bearer ${token}` }, params, responseType: "blob",
+        });
+        const url = window.URL.createObjectURL(new Blob([res.data]));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `visit-planner-${exportFrom || "this-week"}.xlsx`;
+        a.click();
+        window.URL.revokeObjectURL(url);
+        showToast("Visit Planner downloaded!");
+        setExportOpen(false);
+        return;
+      }
+      const params = exportMode === "range"
+        ? { from_date: exportFrom || undefined, to_date: exportTo || undefined }
+        : { month: exportMonth, year: exportYear };
+      if (exportMode === "range" && !exportFrom && !exportTo) {
+        showToast("Pick a from or to date", "error"); setExporting(false); return;
+      }
+      if (exportMode === "month" && exportDay) params.day = exportDay;
+      if (exportVisitStatus) params.visit_status = exportVisitStatus;
+      if (exportClientId)    params.client_id    = exportClientId;
       if (exportTechId)   params.technician_id = exportTechId;
       if (exportStatus)   params.status        = exportStatus;
       if (exportCategory) params.category      = exportCategory;
@@ -802,7 +729,9 @@ export default function Jobs() {
       const url  = window.URL.createObjectURL(new Blob([res.data]));
       const a    = document.createElement("a");
       a.href     = url;
-      a.download = `visit-schedule-${exportYear}-${String(exportMonth).padStart(2, "0")}.xlsx`;
+      a.download = exportMode === "range"
+        ? `visit-schedule-${exportFrom || "start"}-to-${exportTo || "end"}.xlsx`
+        : `visit-schedule-${exportYear}-${String(exportMonth).padStart(2, "0")}.xlsx`;
       a.click();
       window.URL.revokeObjectURL(url);
       showToast("Excel downloaded!");
@@ -858,7 +787,9 @@ export default function Jobs() {
   };
 
   const activeCount    = jobs.filter(j => j.status !== "Closed").length;
-  const filtered       = filter === "All" ? jobs : jobs.filter(j => j.status === filter);
+  const filtered       = jobs
+    .filter(j => filter === "All" || j.status === filter)
+    .filter(j => visitFilter === "All" || (j.status !== "Cancelled" && j.visit_status === visitFilter));
   const totalPages     = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
   const paginatedJobs  = filtered.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
 
@@ -897,6 +828,22 @@ export default function Jobs() {
                     : "bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400"
                 }`}>{loading ? "·" : count}</span>
                 {filter === s && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-t-sm" />}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Visit status filter */}
+        <div className="flex flex-wrap items-center gap-1.5 mb-4">
+          <span className="text-xs text-gray-400 mr-1">Visit status:</span>
+          {["All", ...VISIT_STATUSES].map(v => {
+            const count = v === "All" ? null : jobs.filter(j => j.status !== "Cancelled" && j.visit_status === v).length;
+            return (
+              <button key={v} onClick={() => setVisitFilter(v)}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${visitFilter === v
+                  ? "bg-blue-600 text-white"
+                  : "bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"}`}>
+                {v}{count !== null && !loading ? ` (${count})` : ""}
               </button>
             );
           })}
@@ -947,6 +894,7 @@ export default function Jobs() {
 
                         {/* Right side */}
                         <div className="flex items-center gap-2 flex-shrink-0" onClick={e => e.stopPropagation()}>
+                          {job.status !== "Cancelled" && <VisitStatusBadge status={job.visit_status} className="hidden sm:inline-flex" />}
                           <Badge label={job.status} />
                           {job.amount > 0 && (
                             <span className="text-sm font-bold text-gray-900 dark:text-white hidden sm:block">₹{Number(job.amount).toLocaleString()}</span>
@@ -963,6 +911,7 @@ export default function Jobs() {
                                 {menuOpen === job.id && (
                                   <ActionMenu onClose={() => setMenuOpen(null)} items={[
                                     { label: "View Details", icon: Eye, onClick: () => { setMenuOpen(null); navigate(`/jobs/${job.id}`); } },
+                                    ...(job.status !== "Cancelled" ? [{ label: "Edit Visit", icon: Pencil, onClick: () => { setMenuOpen(null); setEditJob(job); } }] : []),
                                     ...(STATUS_FLOW[job.status] ? [{
                                       label: job.status === "In Progress" ? "Close Job" : `Move to ${STATUS_FLOW[job.status]}`,
                                       icon: job.status === "In Progress" ? Camera : ArrowRight,
@@ -986,7 +935,9 @@ export default function Jobs() {
 
                       {/* Meta row */}
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-gray-500 dark:text-gray-400">
-                        {job.client_name && <span className="flex items-center gap-1.5"><User size={11} className="flex-shrink-0" />{job.client_name}</span>}
+                        {job.client_name && <span className="flex items-center gap-1.5"><Building2 size={11} className="flex-shrink-0" />{job.client_name}{job.plant_name ? ` · ${job.plant_name}` : ""}</span>}
+                        {job.plant_location && <span className="flex items-center gap-1.5 max-w-[16rem] truncate"><MapPin size={11} className="flex-shrink-0" /><span className="truncate">{job.plant_location}</span></span>}
+                        {job.contact_person && <span className="flex items-center gap-1.5"><Phone size={11} className="flex-shrink-0" />{job.contact_person}{job.contact_phone ? ` (${job.contact_phone})` : ""}</span>}
                         {(job.technicians?.length > 0 || job.technician_name) && (
                           <span className="flex items-center gap-1.5">
                             <User size={11} className="text-blue-400 flex-shrink-0" />
@@ -1075,13 +1026,36 @@ export default function Jobs() {
         {/* Raise Job Modal */}
         <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title="Schedule New Visit" size="lg">
           <form onSubmit={handleCreate} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <Input label="Job Title" value={form.title} onChange={f("title")} required className="col-span-2" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input label="Job Title" value={form.title} onChange={f("title")} required className="col-span-full" />
               <ClientSearch
                 value={form.client_id}
-                onChange={client => setForm(p => ({ ...p, client_id: client ? String(client.id) : "" }))}
+                onChange={client => setForm(p => ({
+                  ...p,
+                  client_id: client ? String(client.id) : "",
+                  amc_id: "", plant_id: "",
+                  // Start from the client's own address / contact; a plant overrides these
+                  plant_location: client?.address || "",
+                  contact_person: client?.contact_person || "",
+                  contact_phone:  client?.phone || "",
+                }))}
                 required
               />
+              <PlantPicker
+                clientId={form.client_id}
+                value={form.plant_id}
+                label="Plant Name"
+                onChange={plant => setForm(p => ({
+                  ...p,
+                  plant_id: plant ? String(plant.id) : "",
+                  plant_location: plant?.location || p.plant_location,
+                  contact_person: plant?.contact_person || p.contact_person,
+                  contact_phone:  plant?.contact_phone  || p.contact_phone,
+                }))}
+              />
+              <Input label="Plant Location / Address" value={form.plant_location} onChange={f("plant_location")} required className="col-span-full" placeholder="Where the visit takes place" />
+              <Input label="Client User Name" value={form.contact_person} onChange={f("contact_person")} required placeholder="Contact person at site" />
+              <Input label="Contact Number" value={form.contact_phone} onChange={f("contact_phone")} />
               <MultiTechPicker
                 value={form.technician_ids}
                 onChange={(ids) => setForm(p => ({ ...p, technician_ids: ids }))}
@@ -1119,7 +1093,8 @@ export default function Jobs() {
               )}
 
               <Select label="Priority" value={form.priority} onChange={f("priority")} options={PRIORITIES} />
-              <Select label="Category" value={form.category} onChange={f("category")} options={CATEGORIES} />
+              <Select label="Visit Type" value={form.category} onChange={f("category")} options={CATEGORIES} />
+              <Select label="Visit Status" value={form.visit_status} onChange={f("visit_status")} options={VISIT_STATUSES} />
 
               {/* Date mode toggle */}
               <div className="col-span-2 space-y-2">
@@ -1153,10 +1128,23 @@ export default function Jobs() {
               </div>
 
               <Input label="Amount (₹)" type="number" value={form.amount} onChange={f("amount")} />
-              <div className="col-span-2">
+              <div className="col-span-full">
                 <Select label="Linked AMC Contract" placeholder="— Not linked —" value={form.amc_id}
-                  onChange={e => setForm(p => ({ ...p, amc_id: e.target.value }))} searchable
-                  options={amcContracts.map(a => ({ value: a.id, label: `${a.id} — ${a.client_name || ""}${a.plant_name ? ` (${a.plant_name})` : ""} — ${a.title}` }))} />
+                  onChange={e => {
+                    const amc = amcContracts.find(a => a.id === e.target.value);
+                    setForm(p => ({
+                      ...p,
+                      amc_id: e.target.value,
+                      // Linking an AMC brings its plant along
+                      ...(amc?.plant_id ? {
+                        plant_id: String(amc.plant_id),
+                        plant_location: amc.plant_location || p.plant_location,
+                        contact_person: amc.contact_person || p.contact_person,
+                        contact_phone:  amc.contact_phone  || p.contact_phone,
+                      } : {}),
+                    }));
+                  }} searchable
+                  options={amcContracts.filter(a => !form.client_id || String(a.client_id) === String(form.client_id)).map(a => ({ value: a.id, label: `${a.id} — ${a.client_name || ""}${a.plant_name ? ` (${a.plant_name})` : ""} — ${a.title}` }))} />
                 {form.amc_id && (() => {
                   const sel = amcContracts.find(a => a.id === form.amc_id);
                   if (!sel) return null;
@@ -1166,11 +1154,17 @@ export default function Jobs() {
                       {sel.plant_name && <span className="inline-flex items-center gap-1 text-xs bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 px-2.5 py-1 rounded-full font-medium">Plant: {sel.plant_name}</span>}
                       <span className={`text-xs px-2.5 py-1 rounded-full font-medium ${sel.status === "Active" ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600" : sel.status === "Expiring Soon" ? "bg-amber-50 dark:bg-amber-900/20 text-amber-600" : "bg-gray-100 dark:bg-gray-700 text-gray-500"}`}>{sel.status}</span>
                       {sel.end_date && <span className="text-xs text-gray-400">Expires: {sel.end_date.slice(0, 10)}</span>}
+                      {form.category === "AMC Visit" && (
+                        <span className="w-full text-xs text-blue-600 dark:text-blue-400">
+                          This AMC's calendar visits are already on the schedule — edit those to assign a technician; use this form only for an extra visit.
+                        </span>
+                      )}
                     </div>
                   );
                 })()}
               </div>
-              <Textarea label="Description" value={form.description} onChange={f("description")} className="col-span-2" />
+              <Textarea label="Remarks" value={form.remarks} onChange={f("remarks")} className="col-span-full" rows={2} placeholder="Notes for this visit" />
+              <Textarea label="Description" value={form.description} onChange={f("description")} className="col-span-full" />
             </div>
             <div className="flex gap-3 pt-2">
               <Button type="submit" className="flex-1" disabled={submitting}>{submitting ? "Raising…" : "Schedule Visit"}</Button>
@@ -1189,6 +1183,9 @@ export default function Jobs() {
                 <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">You can close without photos if needed.</p>
               </div>
             </div>
+            {closePumps.length > 0 && (
+              <PumpChecklist pumps={closePumps} value={closePumpIds} onChange={setClosePumpIds} />
+            )}
 
             {closingJob && (
               <div className="flex items-center gap-3 bg-gray-50 dark:bg-gray-700/50 rounded-xl px-4 py-3">
@@ -1243,25 +1240,56 @@ export default function Jobs() {
         {/* Export Excel Modal */}
         <Modal isOpen={exportOpen} onClose={() => setExportOpen(false)} title="Export Visit Schedule" size="sm">
           <div className="space-y-4">
-            <p className="text-sm text-gray-500 dark:text-gray-400">Download an Excel report of scheduled visits for the selected month.</p>
-            <div className="grid grid-cols-2 gap-3">
-              <Select label="Month" value={exportMonth} onChange={e => setExportMonth(Number(e.target.value))}
-                options={[
-                  { value: 1, label: "January" }, { value: 2, label: "February" }, { value: 3, label: "March" },
-                  { value: 4, label: "April" }, { value: 5, label: "May" }, { value: 6, label: "June" },
-                  { value: 7, label: "July" }, { value: 8, label: "August" }, { value: 9, label: "September" },
-                  { value: 10, label: "October" }, { value: 11, label: "November" }, { value: 12, label: "December" },
-                ]} />
-              <Select label="Year" value={exportYear} onChange={e => setExportYear(Number(e.target.value))}
-                options={[exportYear - 1, exportYear, exportYear + 1].map(y => ({ value: y, label: String(y) }))} />
-              <Select label="Day (optional)" value={exportDay} onChange={e => setExportDay(e.target.value)} className="col-span-2"
-                options={[{ value: "", label: "All Days (full month)" }, ...Array.from({ length: 31 }, (_, i) => ({ value: i + 1, label: `Day ${i + 1}` }))]} />
-              <Select label="Technician" value={exportTechId} onChange={e => setExportTechId(e.target.value)} searchable
-                options={[{ value: "", label: "All Technicians" }, ...technicians.map(t => ({ value: t.id, label: t.name }))]} />
-              <Select label="Status" value={exportStatus} onChange={e => setExportStatus(e.target.value)}
-                options={[{ value: "", label: "All Status" }, ...STATUSES.map(s => ({ value: s, label: s }))]} />
-              <Select label="Category" value={exportCategory} onChange={e => setExportCategory(e.target.value)} className="col-span-2"
-                options={[{ value: "", label: "All Categories" }, ...CATEGORIES.map(c => ({ value: c, label: c }))]} />
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              Columns: Sr. No., Visit Date, Client Name, Plant Location, Visit Type, Technician Name, Client User Name — plus plant, contact no., visit status and remarks.
+            </p>
+            <div className="flex bg-gray-100 dark:bg-gray-700 rounded-xl p-0.5 w-fit">
+              {[{ id: "month", label: "Month" }, { id: "range", label: "Date Range" }, { id: "planner", label: "Visit Planner" }].map(m => (
+                <button key={m.id} type="button" onClick={() => setExportMode(m.id)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${exportMode === m.id
+                    ? "bg-white dark:bg-gray-600 text-blue-600 dark:text-blue-400 shadow-sm"
+                    : "text-gray-500 dark:text-gray-400"}`}>
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {exportMode === "planner" ? (<>
+                <p className="col-span-2 text-xs text-gray-500 dark:text-gray-400">
+                  Technicians down the side, one column per day, each cell showing the site / Office / Workshop. Leave dates empty for this week + 6 weeks (max 93 days).
+                </p>
+                <DatePicker label="From" value={exportFrom} onChange={e => setExportFrom(e.target.value)} />
+                <DatePicker label="To" value={exportTo} onChange={e => setExportTo(e.target.value)} />
+                <Select label="Technician" value={exportTechId} onChange={e => setExportTechId(e.target.value)} searchable className="col-span-full"
+                  options={[{ value: "", label: "All Technicians" }, ...technicians.map(t => ({ value: t.id, label: t.name }))]} />
+              </>) : exportMode === "month" ? (<>
+                <Select label="Month" value={exportMonth} onChange={e => setExportMonth(Number(e.target.value))}
+                  options={[
+                    { value: 1, label: "January" }, { value: 2, label: "February" }, { value: 3, label: "March" },
+                    { value: 4, label: "April" }, { value: 5, label: "May" }, { value: 6, label: "June" },
+                    { value: 7, label: "July" }, { value: 8, label: "August" }, { value: 9, label: "September" },
+                    { value: 10, label: "October" }, { value: 11, label: "November" }, { value: 12, label: "December" },
+                  ]} />
+                <Select label="Year" value={exportYear} onChange={e => setExportYear(Number(e.target.value))}
+                  options={[now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1].map(y => ({ value: y, label: String(y) }))} />
+                <Select label="Day (optional)" value={exportDay} onChange={e => setExportDay(e.target.value)} className="col-span-full"
+                  options={[{ value: "", label: "All Days (full month)" }, ...Array.from({ length: 31 }, (_, i) => ({ value: i + 1, label: `Day ${i + 1}` }))]} />
+              </>) : (<>
+                <DatePicker label="From" value={exportFrom} onChange={e => setExportFrom(e.target.value)} />
+                <DatePicker label="To" value={exportTo} onChange={e => setExportTo(e.target.value)} />
+              </>)}
+              {exportMode !== "planner" && (<>
+                <Select label="Client" value={exportClientId} onChange={e => setExportClientId(e.target.value)} searchable className="col-span-full"
+                  options={[{ value: "", label: "All Clients" }, ...clients.map(c => ({ value: c.id, label: c.name }))]} />
+                <Select label="Technician" value={exportTechId} onChange={e => setExportTechId(e.target.value)} searchable
+                  options={[{ value: "", label: "All Technicians" }, ...technicians.map(t => ({ value: t.id, label: t.name }))]} />
+                <Select label="Visit Status" value={exportVisitStatus} onChange={e => setExportVisitStatus(e.target.value)}
+                  options={[{ value: "", label: "All" }, ...VISIT_STATUSES.map(v => ({ value: v, label: v }))]} />
+                <Select label="Job Status" value={exportStatus} onChange={e => setExportStatus(e.target.value)}
+                  options={[{ value: "", label: "All Status" }, ...STATUSES.map(s => ({ value: s, label: s }))]} />
+                <Select label="Visit Type" value={exportCategory} onChange={e => setExportCategory(e.target.value)}
+                  options={[{ value: "", label: "All Types" }, ...CATEGORIES.map(c => ({ value: c, label: c }))]} />
+              </>)}
             </div>
             <div className="flex gap-3 pt-2">
               <Button className="flex-1" onClick={handleExport} disabled={exporting}>
@@ -1271,6 +1299,14 @@ export default function Jobs() {
             </div>
           </div>
         </Modal>
+
+        {/* Edit Visit Modal */}
+        <VisitEditModal
+          job={editJob}
+          isOpen={!!editJob}
+          onClose={() => setEditJob(null)}
+          onSaved={() => { showToast("Visit updated"); fetchJobs(); }}
+        />
 
         {/* Cancel Job Modal */}
         <Modal isOpen={cancelModal} onClose={() => { if (!cancelling) { setCancelModal(false); setCancelJob(null); setCancelReason(""); } }} title="Cancel Job" size="sm">

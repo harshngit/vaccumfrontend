@@ -13,6 +13,7 @@ import {
   PageTransition, Badge, Button, Card, Input, Select,
   DatePicker, Modal, useToast, Toast,
 } from "../components/ui";
+import { PlantPicker, VisitStatusBadge, NATURES, natureFromVisitCount, fmtYmd } from "../components/visitShared";
 
 const API_BASE_URL = "https://api.vdtil.com/api";
 
@@ -90,9 +91,24 @@ export default function AMCDetail() {
 
   const [deleteOpen, setDeleteOpen] = useState(false);
 
+  const [visits, setVisits] = useState([]);
+
   useEffect(() => {
     fetchAmc();
+    fetchVisits();
   }, [id]);
+
+  // Visits on the Visit Schedule that belong to this AMC
+  const fetchVisits = async () => {
+    try {
+      const token = localStorage.getItem("token");
+      const res = await axios.get(`${API_BASE_URL}/jobs`, {
+        headers: { Authorization: `Bearer ${token}` },
+        params: { amc_id: id, limit: 100 },
+      });
+      if (res.data.success) setVisits(res.data.data || []);
+    } catch { setVisits([]); }
+  };
 
   const fetchAmc = async () => {
     setLoading(true);
@@ -117,20 +133,22 @@ export default function AMCDetail() {
     setMenuOpen(false);
     setEditForm({
       title: amc.title || "",
-      plant_name: amc.plant_name || "",
+      plant_id: amc.plant_id ? String(amc.plant_id) : "",
       end_date: amc.end_date?.slice(0, 10) || "",
       last_service_date: amc.last_service_date?.slice(0, 10) || "",
       next_service_date: amc.next_service_date?.slice(0, 10) || "",
       renewal_reminder_days: amc.renewal_reminder_days || 30,
       services_raw: (amc.services || []).join(", "),
       visit_count: amc.visit_count || "",
-      ...Object.fromEntries([1, 2, 3, 4, 5, 6].map(i => [`service_date_${i}`, amc[`service_date_${i}`]?.slice(0, 10) || ""])),
+      ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map(i => [`service_date_${i}`, amc[`service_date_${i}`]?.slice(0, 10) || ""])),
+      nature: amc.nature || natureFromVisitCount(amc.visit_count),
+      po_number: amc.po_number || "",
       pumps_count: amc.pumps_count || "",
       per_pump_price: amc.per_pump_price || "",
       total_price: amc.total_price || "",
       gst_percent: amc.gst_percent || "",
       value: amc.value || "",
-      pumps: (amc.pumps || []).map(p => ({ serial_number: p.serial_number || "", model_number: p.model_number || "" })),
+      pumps: (amc.pumps || []).map(p => ({ id: p.id, serial_number: p.serial_number || "", model_number: p.model_number || "" })),
     });
     setEditOpen(true);
   };
@@ -176,21 +194,23 @@ export default function AMCDetail() {
         value: parseFloat(editForm.value),
         renewal_reminder_days: parseInt(editForm.renewal_reminder_days),
         services,
-        plant_name: editForm.plant_name.trim() || null,
+        plant_id: editForm.plant_id ? parseInt(editForm.plant_id) : null,
         visit_count: editForm.visit_count ? parseInt(editForm.visit_count) : undefined,
+        nature: editForm.nature || undefined,
+        po_number: editForm.po_number?.trim() || "",
         pumps_count: editForm.pumps_count ? parseInt(editForm.pumps_count) : undefined,
         per_pump_price: editForm.per_pump_price ? parseFloat(editForm.per_pump_price) : undefined,
         total_price: editForm.total_price ? parseFloat(editForm.total_price) : undefined,
         gst_percent: editForm.gst_percent ? parseFloat(editForm.gst_percent) : undefined,
         pumps: (editForm.pumps || [])
           .filter(p => p.serial_number.trim() || p.model_number.trim())
-          .map(p => ({ serial_number: p.serial_number.trim(), model_number: p.model_number.trim() })),
+          .map(p => ({ ...(p.id ? { id: p.id } : {}), serial_number: p.serial_number.trim(), model_number: p.model_number.trim() })),
       };
 
       if (editForm.end_date) payload.end_date = editForm.end_date;
       if (editForm.last_service_date) payload.last_service_date = editForm.last_service_date;
       if (editForm.next_service_date) payload.next_service_date = editForm.next_service_date;
-      for (let i = 1; i <= 6; i++) {
+      for (let i = 1; i <= 8; i++) {
         payload[`service_date_${i}`] = editForm[`service_date_${i}`] || null;
       }
 
@@ -200,6 +220,7 @@ export default function AMCDetail() {
       showToast("AMC contract updated!");
       setEditOpen(false);
       fetchAmc();
+      fetchVisits();
     } catch (err) {
       showToast(err.response?.data?.message || "Update failed", "error");
     } finally {
@@ -265,13 +286,31 @@ export default function AMCDetail() {
   const daysLeft = amc.days_left ?? Math.ceil((new Date(amc.end_date) - new Date()) / 86400000);
 
   // Scheduled visits from the AMC calendar (service_date_1..N)
+  // AMC calendar dates joined with their visits on the Visit Schedule
   const todayStr = new Date().toISOString().slice(0, 10);
-  const visitSchedule = [1, 2, 3, 4, 5, 6]
-    .slice(0, amc.visit_count || 6)
-    .map((no) => ({ no, date: amc[`service_date_${no}`]?.slice(0, 10) }))
-    .filter((v) => v.date)
-    .map((v) => ({ ...v, isPast: v.date < todayStr }));
-  const nextVisit = visitSchedule.find((v) => !v.isPast);
+  const liveVisits = visits.filter((j) => j.status !== "Cancelled");
+  const visitSchedule = [
+    ...[1, 2, 3, 4, 5, 6, 7, 8]
+      .slice(0, amc.visit_count || 8)
+      .map((no) => {
+        const job = liveVisits.find((j) => j.amc_visit_no === no);
+        const date = (job?.scheduled_date || job?.start_date || amc[`service_date_${no}`])?.slice(0, 10);
+        return { no, date, job };
+      })
+      .filter((v) => v.date),
+    // Extra visits raised against this AMC outside its calendar
+    ...liveVisits
+      .filter((j) => !j.amc_visit_no)
+      .map((j) => ({ no: null, date: (j.scheduled_date || j.start_date)?.slice(0, 10), job: j }))
+      .filter((v) => v.date),
+  ]
+    .sort((a, b) => (a.date < b.date ? -1 : 1))
+    .map((v) => ({
+      ...v,
+      status: v.job?.visit_status || (v.date < todayStr ? "Pending" : "Planned"),
+      isPast: v.date < todayStr,
+    }));
+  const nextVisit = visitSchedule.find((v) => !v.isPast && v.status !== "Completed");
   if (nextVisit) nextVisit.isNext = true;
 
   return (
@@ -296,7 +335,7 @@ export default function AMCDetail() {
                   {amc.title}
                 </h1>
                 <p className="text-sm text-gray-500 dark:text-gray-400">
-                  {amc.client_name}{amc.plant_name ? ` · ${amc.plant_name}` : ""}
+                  {amc.client_name}{amc.plant_name ? ` · ${amc.plant_name}` : ""}{amc.plant_location ? ` · ${amc.plant_location}` : ""}
                 </p>
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
@@ -439,15 +478,28 @@ export default function AMCDetail() {
                 ),
               },
               {
-                label: "Client Plant",
+                label: "Plant Name",
                 value: amc.plant_name ? (
                   <span className="inline-flex items-center gap-1 text-xs bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 px-2.5 py-1 rounded-full font-medium">
-                    <MapPin size={11} /> {amc.plant_name}
+                    <Building2 size={11} /> {amc.plant_name}
                   </span>
                 ) : (
                   "—"
                 ),
               },
+              {
+                label: "Plant Location / Address",
+                value: amc.plant_location ? (
+                  <span className="inline-flex items-start gap-1.5 text-right max-w-xs">
+                    <MapPin size={13} className="text-gray-400 mt-0.5 flex-shrink-0" /> {amc.plant_location}
+                  </span>
+                ) : "—",
+              },
+              { label: "Client User Name / Contact Person", value: amc.contact_person || "—" },
+              { label: "Contact Number", value: amc.contact_phone || "—" },
+              { label: "Region", value: amc.region || "—" },
+              { label: "Nature", value: amc.nature ? `${amc.nature}${amc.visit_count ? ` · ${amc.visit_count} services` : ""}` : "—" },
+              { label: "Email ID", value: amc.contact_email || "—" },
               {
                 label: "Created By",
                 value: (
@@ -487,7 +539,7 @@ export default function AMCDetail() {
             ].map((item) => (
               <div
                 key={item.label}
-                className="flex items-center justify-between py-1.5 border-b border-gray-50 dark:border-gray-800 last:border-0"
+                className="flex items-center justify-between gap-4 py-1.5 border-b border-gray-50 dark:border-gray-800 last:border-0"
               >
                 <span className="text-sm text-gray-500 dark:text-gray-400">{item.label}</span>
                 <span className="text-sm font-semibold text-gray-800 dark:text-white">
@@ -506,48 +558,40 @@ export default function AMCDetail() {
                 Visit Schedule
               </p>
               <span className="text-xs text-gray-400">
-                {visitSchedule.filter(v => v.isPast).length} of {visitSchedule.length} dates passed
+                {visitSchedule.filter(v => v.status === "Completed").length} of {visitSchedule.length} completed
               </span>
             </div>
             <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {visitSchedule.map((v) => (
-                <div
-                  key={v.no}
-                  className={`flex items-center gap-3 rounded-xl px-4 py-3 border ${
+                <button
+                  type="button"
+                  key={v.job?.id || `cal-${v.no}`}
+                  onClick={() => v.job && navigate(`/jobs/${v.job.id}`)}
+                  disabled={!v.job}
+                  className={`text-left flex items-center gap-3 rounded-xl px-4 py-3 border transition ${
                     v.isNext
                       ? "bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800"
                       : "bg-gray-50 dark:bg-gray-700/40 border-transparent"
-                  }`}
+                  } ${v.job ? "hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer" : "cursor-default"}`}
                 >
-                  <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                      v.isPast
-                        ? "bg-emerald-100 dark:bg-emerald-900/30"
-                        : "bg-blue-100 dark:bg-blue-900/30"
-                    }`}
-                  >
-                    {v.isPast ? (
-                      <CheckCircle size={14} className="text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Calendar size={14} className="text-blue-600 dark:text-blue-400" />
-                    )}
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                    v.status === "Completed" ? "bg-emerald-100 dark:bg-emerald-900/30" : "bg-blue-100 dark:bg-blue-900/30"
+                  }`}>
+                    {v.status === "Completed"
+                      ? <CheckCircle size={14} className="text-emerald-600 dark:text-emerald-400" />
+                      : <Calendar size={14} className="text-blue-600 dark:text-blue-400" />}
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-xs text-gray-400">Visit {v.no}</p>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs text-gray-400">
+                      {v.no ? `Visit ${v.no}` : "Extra visit"}{v.job ? ` · ${v.job.id}` : " · not on schedule"}{v.isNext ? " · Next" : ""}
+                    </p>
                     <p className="text-sm font-semibold text-gray-800 dark:text-white">{formatDate(v.date)}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+                      {v.job?.technicians?.length ? v.job.technicians.map(t => t.name).join(", ") : "No technician yet"}
+                    </p>
                   </div>
-                  <span
-                    className={`ml-auto text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                      v.isNext
-                        ? "bg-blue-600 text-white"
-                        : v.isPast
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-gray-400"
-                    }`}
-                  >
-                    {v.isNext ? "Next" : v.isPast ? "Past" : "Upcoming"}
-                  </span>
-                </div>
+                  <VisitStatusBadge status={v.status} />
+                </button>
               ))}
             </div>
           </Card>
@@ -586,17 +630,42 @@ export default function AMCDetail() {
             </div>
             <div className="p-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {amc.pumps.map((pump, i) => (
-                  <div key={pump.id ?? i} className="flex items-center gap-3 bg-gray-50 dark:bg-gray-700/40 rounded-xl px-4 py-3">
-                    <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center flex-shrink-0">
-                      <Package size={14} className="text-blue-600 dark:text-blue-400" />
+                {amc.pumps.map((pump, i) => {
+                  const overdue = pump.next_service && pump.next_service <= new Date().toISOString().slice(0, 10);
+                  return (
+                    <div key={pump.id ?? i} className="bg-gray-50 dark:bg-gray-700/40 rounded-xl px-4 py-3 space-y-2">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center flex-shrink-0">
+                          <Package size={14} className="text-blue-600 dark:text-blue-400" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-mono font-bold text-gray-700 dark:text-gray-200 truncate">{pump.serial_number || "—"}</p>
+                          <p className="text-xs text-gray-400 truncate">{pump.model_number || "—"}</p>
+                        </div>
+                        {pump.next_service && (
+                          <div className="text-right flex-shrink-0">
+                            <p className="text-[10px] text-gray-400 uppercase">Next service</p>
+                            <p className={`text-xs font-bold ${overdue ? "text-red-600" : "text-blue-600 dark:text-blue-400"}`}>{fmtYmd(pump.next_service)}</p>
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {(pump.service_dates || []).length === 0 ? (
+                          <span className="text-[11px] text-gray-400">No service recorded yet</span>
+                        ) : pump.service_dates.map((d, k) => (
+                          <span key={k} className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 font-medium">
+                            {["1st", "2nd", "3rd"][k] || `${k + 1}th`}: {fmtYmd(d)}
+                          </span>
+                        ))}
+                        {(pump.breakdown_dates || []).map((d, k) => (
+                          <span key={`b${k}`} className="text-[11px] px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 font-medium">
+                            Breakdown: {fmtYmd(d)}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-mono font-bold text-gray-700 dark:text-gray-200 truncate">{pump.serial_number || "—"}</p>
-                      <p className="text-xs text-gray-400 truncate">{pump.model_number || "—"}</p>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </Card>
@@ -631,20 +700,20 @@ export default function AMCDetail() {
           size="lg"
         >
           <form onSubmit={handleEdit} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input
                 label="Contract Title"
                 value={editForm.title}
                 onChange={ef("title")}
                 required
-                className="col-span-2"
+                className="col-span-full"
               />
-              <Input
-                label="Client Plant"
-                value={editForm.plant_name}
-                onChange={ef("plant_name")}
-                placeholder="e.g. Pune Plant / Unit 2"
-                className="col-span-2"
+              <PlantPicker
+                clientId={amc.client_id}
+                value={editForm.plant_id}
+                label="Plant Name"
+                className="col-span-full"
+                onChange={(plant) => setEditForm(p => ({ ...p, plant_id: plant ? String(plant.id) : "" }))}
               />
               <DatePicker
                 label="End Date"
@@ -662,6 +731,17 @@ export default function AMCDetail() {
                 onChange={ef("next_service_date")}
               />
               <Select
+                label="Nature"
+                value={editForm.nature || ""}
+                onChange={ef("nature")}
+                options={[{ value: "", label: "Select" }, ...NATURES.map(n => ({ value: n, label: n }))]}
+              />
+              <Input
+                label="PO No. (AMC Register Excel only)"
+                value={editForm.po_number || ""}
+                onChange={ef("po_number")}
+              />
+              <Select
                 label="Renewal Reminder"
                 value={editForm.renewal_reminder_days}
                 onChange={ef("renewal_reminder_days")}
@@ -672,7 +752,7 @@ export default function AMCDetail() {
                   { value: 90, label: "90 days" },
                 ]}
               />
-              <div className="col-span-2">
+              <div className="col-span-full">
                 <Input
                   label="Services Covered (comma-separated)"
                   value={editForm.services_raw}
@@ -681,7 +761,7 @@ export default function AMCDetail() {
                 />
               </div>
               {/* Pumps editor */}
-              <div className="col-span-2 rounded-xl border border-gray-100 dark:border-gray-700 p-3 space-y-2">
+              <div className="col-span-full rounded-xl border border-gray-100 dark:border-gray-700 p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Pumps</p>
                   <button type="button"
@@ -724,18 +804,18 @@ export default function AMCDetail() {
                 label="Visit Count"
                 type="number"
                 min={0}
-                max={6}
+                max={8}
                 value={editForm.visit_count}
                 onChange={ef("visit_count")}
               />
               {/* Visit schedule editor — one date per visit */}
               {parseInt(editForm.visit_count) > 0 && (
-                <div className="col-span-2 rounded-xl border border-blue-100 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-900/10 p-3 space-y-2">
+                <div className="col-span-full rounded-xl border border-blue-100 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-900/10 p-3 space-y-2">
                   <p className="text-xs font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
                     <Calendar size={12} /> Visit Schedule
                   </p>
                   <div className="grid grid-cols-2 gap-2">
-                    {Array.from({ length: Math.min(parseInt(editForm.visit_count) || 0, 6) }).map((_, i) => (
+                    {Array.from({ length: Math.min(parseInt(editForm.visit_count) || 0, 8) }).map((_, i) => (
                       <DatePicker
                         key={i + 1}
                         label={`Visit ${i + 1}`}

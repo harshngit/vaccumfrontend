@@ -5,7 +5,7 @@ import {
   FileText, DollarSign, Mail, ShieldCheck, Clock, LogOut,
   ChevronRight, Menu, X, Search, Bell,
   User, Settings, Moon, Sun, CheckCheck, Trash2, Wifi, WifiOff,
-  CalendarCheck
+  CalendarCheck, CalendarDays,
 } from "lucide-react";
 import logo from "../assets/logo.png";
 import { useDispatch, useSelector } from "react-redux";
@@ -23,6 +23,7 @@ const NAV_ITEMS = [
   { id: "clients",     label: "Clients",           icon: Users,           path: "/clients",     hideForRoles: RESTRICTED_ROLES },
   { id: "quotations",  label: "Quotations",        icon: DollarSign,      path: "/quotations",  adminOnly: true },
   { id: "amc",         label: "AMC Contracts",     icon: ShieldCheck,     path: "/amc",         hideForRoles: RESTRICTED_ROLES },
+  { id: "calendar",    label: "AMC Calendar",      icon: CalendarDays,    path: "/calendar",    hideForRoles: RESTRICTED_ROLES },
   { id: "jobs",        label: "Visit Scheduled",   icon: CalendarCheck,   path: "/jobs"        },
   { id: "reports",     label: "Service & Reports", icon: ClipboardList,   path: "/reports"     },
   { id: "attendance",  label: "Attendance",        icon: Clock,           path: "/attendance",  hideForRoles: RESTRICTED_ROLES },

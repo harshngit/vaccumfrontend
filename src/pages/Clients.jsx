@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Pencil, Trash2, Users, Phone, Mail, MapPin, Building2,
   X, Briefcase, ShieldCheck, TrendingUp, Loader2,
   Calendar, DollarSign, FileText, ChevronLeft, ChevronRight,
-  MoreVertical, Eye, Search,
+  MoreVertical, Eye, Search, Plus, Factory,
 } from "lucide-react";
 import axios from "axios";
 import { useApp } from "../context/AppContext";
@@ -12,6 +13,7 @@ import {
   PageTransition, Card, Badge, Button, Modal, Input, Select,
   SectionHeader, EmptyState, useToast, Toast
 } from "../components/ui";
+import { PlantForm } from "../components/visitShared";
 
 const API_BASE_URL = "https://api.vdtil.com/api";
 
@@ -37,22 +39,52 @@ const TYPE_COLORS = {
   Government:  "bg-amber-100  text-amber-700   dark:bg-amber-900/30   dark:text-amber-400",
 };
 
-function ActionMenu({ items, onClose }) {
+// Rendered in a portal with fixed positioning so the table's overflow container can't clip it
+function ActionMenu({ items, onClose, anchorEl }) {
   const menuRef = useRef();
+  const [pos, setPos] = useState(null);
+
+  useLayoutEffect(() => {
+    const place = () => {
+      if (!anchorEl || !menuRef.current) return;
+      const r = anchorEl.getBoundingClientRect();
+      const h = menuRef.current.offsetHeight;
+      const w = menuRef.current.offsetWidth;
+      const openUp = r.bottom + 4 + h > window.innerHeight - 8 && r.top - 4 - h > 8;
+      setPos({
+        top: openUp ? r.top - 4 - h : r.bottom + 4,
+        left: Math.max(8, r.right - w),
+        openUp,
+      });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [anchorEl]);
+
   useEffect(() => {
-    const handler = (e) => { if (menuRef.current && !menuRef.current.contains(e.target)) onClose(); };
+    const handler = (e) => {
+      if (menuRef.current?.contains(e.target) || anchorEl?.contains(e.target)) return;
+      onClose();
+    };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
-  }, [onClose]);
+  }, [onClose, anchorEl]);
 
-  return (
+  return createPortal(
     <motion.div
       ref={menuRef}
-      initial={{ opacity: 0, scale: 0.95, y: -4 }}
+      initial={{ opacity: 0, scale: 0.95, y: pos?.openUp ? 4 : -4 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.95, y: -4 }}
+      exit={{ opacity: 0, scale: 0.95, y: pos?.openUp ? 4 : -4 }}
       transition={{ duration: 0.1 }}
-      className="absolute right-0 top-full mt-1 z-50 w-40 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl py-1 overflow-hidden"
+      style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? "visible" : "hidden" }}
+      className="fixed z-[999] w-40 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl py-1 overflow-hidden"
+      onClick={(e) => e.stopPropagation()}
     >
       {items.map((item) => (
         <button
@@ -68,7 +100,8 @@ function ActionMenu({ items, onClose }) {
           {item.label}
         </button>
       ))}
-    </motion.div>
+    </motion.div>,
+    document.body
   );
 }
 
@@ -143,10 +176,48 @@ export default function Clients() {
   const [submitting, setSubmitting] = useState(false);
   const [deleteId, setDeleteId]     = useState(null);
   const [menuOpen, setMenuOpen]     = useState(null);
+  const [menuAnchor, setMenuAnchor] = useState(null);
   const [detailClient, setDetailClient]   = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [plantEdit, setPlantEdit]         = useState(null);   // null | "new" | plant object
+  const [plantDeleteId, setPlantDeleteId] = useState(null);
+
+  useEffect(() => {
+    if (!detailClient || modalOpen || deleteId) return;
+    const onKey = (e) => { if (e.key === "Escape") setDetailClient(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [detailClient, modalOpen, deleteId]);
+
+  const onPlantSaved = (saved) => {
+    setDetailClient(prev => {
+      if (!prev) return prev;
+      const plants = prev.plants || [];
+      const exists = plants.some(pl => pl.id === saved.id);
+      return { ...prev, plants: exists ? plants.map(pl => (pl.id === saved.id ? saved : pl)) : [...plants, saved] };
+    });
+    setClients(prev => prev.map(c => (c.id === saved.client_id && plantEdit === "new" ? { ...c, plant_count: (c.plant_count || 0) + 1 } : c)));
+    setPlantEdit(null);
+    showToast("Plant saved");
+  };
+
+  const deletePlant = async (plant) => {
+    try {
+      const token = localStorage.getItem("token");
+      await axios.delete(`${API_BASE_URL}/plants/${plant.id}`, { headers: { Authorization: `Bearer ${token}` } });
+      setDetailClient(prev => (prev ? { ...prev, plants: (prev.plants || []).filter(pl => pl.id !== plant.id) } : prev));
+      setClients(prev => prev.map(c => (c.id === detailClient?.id ? { ...c, plant_count: Math.max(0, (c.plant_count || 1) - 1) } : c)));
+      showToast("Plant deleted");
+    } catch (err) {
+      showToast(err.response?.data?.message || "Could not delete plant", "error");
+    } finally {
+      setPlantDeleteId(null);
+    }
+  };
 
   const openDetail = async (client) => {
+    setPlantEdit(null);
+    setPlantDeleteId(null);
     setDetailClient({ ...client, stats: null });
     setDetailLoading(true);
     try {
@@ -303,7 +374,7 @@ export default function Clients() {
         {/* Main layout */}
         <div className={`flex gap-5 ${detailClient ? "items-start" : ""}`}>
           {/* Table */}
-          <div className={detailClient ? "flex-1 min-w-0" : "w-full"}>
+          <div className="flex-1 min-w-0">
             {loading ? (
               <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 animate-pulse">
                 <div className="p-5 space-y-4">
@@ -354,6 +425,11 @@ export default function Clients() {
                               <div>
                                 <p className="font-semibold text-gray-900 dark:text-white text-sm">{c.name}</p>
                                 {c.contact_person && <p className="text-xs text-gray-500 dark:text-gray-400">{c.contact_person}</p>}
+                                {c.plant_count > 0 && (
+                                  <p className="text-[11px] text-purple-600 dark:text-purple-400 flex items-center gap-1 mt-0.5">
+                                    <Factory size={10} /> {c.plant_count} plant{c.plant_count > 1 ? "s" : ""}
+                                  </p>
+                                )}
                               </div>
                             </div>
                           </td>
@@ -383,7 +459,10 @@ export default function Clients() {
                           <td className="px-5 py-4" onClick={e => e.stopPropagation()}>
                             <div className="relative inline-block">
                               <button
-                                onClick={() => setMenuOpen(menuOpen === c.id ? null : c.id)}
+                                onClick={(e) => {
+                                  setMenuAnchor(e.currentTarget);
+                                  setMenuOpen(menuOpen === c.id ? null : c.id);
+                                }}
                                 className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition"
                               >
                                 <MoreVertical size={16} />
@@ -391,9 +470,11 @@ export default function Clients() {
                               <AnimatePresence>
                                 {menuOpen === c.id && (
                                   <ActionMenu
+                                    anchorEl={menuAnchor}
                                     onClose={() => setMenuOpen(null)}
                                     items={[
                                       { label: "View", icon: Eye, onClick: () => { setMenuOpen(null); openDetail(c); } },
+                                      { label: "Plants", icon: Factory, onClick: () => { setMenuOpen(null); openDetail(c); } },
                                       ...(canEdit ? [
                                         { label: "Edit",   icon: Pencil, onClick: () => { setMenuOpen(null); openEdit(c); } },
                                         { label: "Delete", icon: Trash2, danger: true, onClick: () => { setMenuOpen(null); setDeleteId(c.id); } },
@@ -449,18 +530,29 @@ export default function Clients() {
             )}
           </div>
 
-          {/* Detail Panel */}
+          {/* Detail Panel — popup below 2xl, side panel on wide screens */}
           <AnimatePresence>
             {detailClient && (
               <motion.div
-                key="detail"
-                initial={{ opacity: 0, x: 40 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 40 }}
-                transition={{ type: "spring", damping: 28, stiffness: 280 }}
-                className="w-full lg:w-96 shrink-0 bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-lg overflow-hidden sticky top-4"
+                key="detail-overlay"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                onClick={() => setDetailClient(null)}
+                className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm sm:p-4
+                           2xl:inset-auto 2xl:z-auto 2xl:block 2xl:bg-transparent 2xl:backdrop-blur-none 2xl:p-0 2xl:shrink-0 2xl:sticky 2xl:top-4"
               >
-                <div className="flex items-start justify-between p-5 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-br from-blue-600 to-blue-800">
+              <motion.div
+                key="detail"
+                initial={{ opacity: 0, y: 40 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 40 }}
+                transition={{ type: "spring", damping: 28, stiffness: 280 }}
+                onClick={e => e.stopPropagation()}
+                className="w-full sm:max-w-lg 2xl:w-96 2xl:max-w-none max-h-[90dvh] sm:max-h-[85vh] 2xl:max-h-none flex flex-col bg-white dark:bg-gray-800 rounded-t-2xl sm:rounded-2xl border border-gray-100 dark:border-gray-700 shadow-2xl 2xl:shadow-lg overflow-hidden"
+              >
+                <div className="shrink-0 flex items-start justify-between p-5 border-b border-gray-100 dark:border-gray-700 bg-gradient-to-br from-blue-600 to-blue-800">
                   <div className="flex items-center gap-3">
                     <div className="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                       <Building2 size={22} className="text-white" />
@@ -475,7 +567,7 @@ export default function Clients() {
                   </button>
                 </div>
 
-                <div className="p-5 space-y-5 max-h-[calc(100vh-200px)] overflow-y-auto">
+                <div className="p-5 space-y-5 flex-1 min-h-0 overflow-y-auto 2xl:max-h-[calc(100vh-200px)]">
                   <div className="flex items-center gap-2 flex-wrap">
                     <Badge label={detailClient.status} />
                     <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${TYPE_COLORS[detailClient.type] || "bg-gray-100 text-gray-600"}`}>
@@ -539,6 +631,66 @@ export default function Clients() {
                     )}
                   </div>
 
+                  {/* Plants */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
+                        Plants {detailClient.plants ? `(${detailClient.plants.length})` : ""}
+                      </p>
+                      {canEdit && detailClient.plants && plantEdit !== "new" && (
+                        <button onClick={() => setPlantEdit("new")}
+                          className="flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 font-semibold hover:text-blue-700">
+                          <Plus size={13} /> Add Plant
+                        </button>
+                      )}
+                    </div>
+
+                    {plantEdit === "new" && (
+                      <PlantForm compact clientId={detailClient.id} plant={null}
+                        onSaved={onPlantSaved} onCancel={() => setPlantEdit(null)} />
+                    )}
+
+                    {detailLoading ? null : !detailClient.plants?.length && plantEdit !== "new" ? (
+                      <p className="text-xs text-gray-400">No plants yet. Add each plant / site with its own location and contact person.</p>
+                    ) : (
+                      (detailClient.plants || []).map(pl => (
+                        plantEdit && plantEdit !== "new" && plantEdit.id === pl.id ? (
+                          <PlantForm key={pl.id} compact clientId={detailClient.id} plant={pl}
+                            onSaved={onPlantSaved} onCancel={() => setPlantEdit(null)} />
+                        ) : (
+                          <div key={pl.id} className="rounded-xl border border-gray-100 dark:border-gray-700 p-3 space-y-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="text-sm font-semibold text-gray-900 dark:text-white flex items-center gap-1.5">
+                                <Factory size={13} className="text-purple-500" /> {pl.plant_name}
+                              </p>
+                              {canEdit && (
+                                <div className="flex items-center gap-1 flex-shrink-0">
+                                  <button onClick={() => setPlantEdit(pl)} className="p-1 text-gray-400 hover:text-blue-600" aria-label="Edit plant"><Pencil size={13} /></button>
+                                  {plantDeleteId === pl.id ? (
+                                    <>
+                                      <button onClick={() => deletePlant(pl)} className="text-[11px] font-semibold text-red-600 px-1">Delete?</button>
+                                      <button onClick={() => setPlantDeleteId(null)} className="p-1 text-gray-400" aria-label="Cancel"><X size={12} /></button>
+                                    </>
+                                  ) : (
+                                    <button onClick={() => setPlantDeleteId(pl.id)} className="p-1 text-gray-400 hover:text-red-600" aria-label="Delete plant"><Trash2 size={13} /></button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                            {pl.location && <p className="text-xs text-gray-600 dark:text-gray-300 flex items-start gap-1.5"><MapPin size={11} className="mt-0.5 shrink-0 text-gray-400" />{pl.location}{pl.region ? <span className="text-gray-400"> · {pl.region}</span> : null}</p>}
+                            {pl.contact_person && (
+                              <p className="text-xs text-gray-600 dark:text-gray-300 flex items-center gap-1.5 flex-wrap">
+                                <Users size={11} className="text-gray-400" />{pl.contact_person}
+                                {pl.contact_phone && <span className="text-gray-400 flex items-center gap-1"><Phone size={10} />{pl.contact_phone}</span>}
+                              </p>
+                            )}
+                            {pl.contact_email && <p className="text-xs text-gray-400 flex items-center gap-1.5 break-all"><Mail size={10} />{pl.contact_email}</p>}
+                          </div>
+                        )
+                      ))
+                    )}
+                  </div>
+
                   <div className="space-y-2.5">
                     <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">Contract</p>
                     <div className="grid grid-cols-2 gap-3">
@@ -575,6 +727,7 @@ export default function Clients() {
                   )}
                 </div>
               </motion.div>
+              </motion.div>
             )}
           </AnimatePresence>
         </div>
@@ -582,8 +735,8 @@ export default function Clients() {
         {/* Add / Edit Modal */}
         <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editId ? "Edit Client" : "Add Client"} size="lg">
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <Input label="Company Name"       value={form.name}           onChange={f("name")}           required className="col-span-2" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input label="Company Name"       value={form.name}           onChange={f("name")}           required className="col-span-full" />
               <Input label="Contact Person"     value={form.contact_person} onChange={f("contact_person")} required />
               <Input label="Email"              type="email" value={form.email}  onChange={f("email")} />
               <Input label="Phone"              value={form.phone}          onChange={f("phone")} />
@@ -591,7 +744,7 @@ export default function Clients() {
               <Input label="Contract Value (₹)" type="number" value={form.contract_value} onChange={f("contract_value")} />
               <Select label="Type"   value={form.type}   onChange={f("type")}   options={TYPES.map(t => ({ value: t, label: t }))} />
               <Select label="Status" value={form.status} onChange={f("status")} options={[{ value: "Active", label: "Active" }, { value: "Inactive", label: "Inactive" }]} />
-              <Input label="Address" value={form.address} onChange={f("address")} className="col-span-2" />
+              <Input label="Address" value={form.address} onChange={f("address")} className="col-span-full" />
             </div>
             <div className="flex gap-3 pt-2">
               <Button type="submit" className="flex-1" disabled={submitting}>

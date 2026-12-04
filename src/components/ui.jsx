@@ -219,7 +219,7 @@ export function Select({ label, value, onChange, options, className = "", requir
   };
 
   return (
-    <div className={`relative ${className}`} ref={containerRef}>
+    <div className={`relative min-w-0 ${className}`} ref={containerRef}>
       {label && (
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
           {label}{required && <span className="text-red-500 ml-1">*</span>}
@@ -236,10 +236,10 @@ export function Select({ label, value, onChange, options, className = "", requir
           text-gray-900 dark:text-gray-100 text-sm
         `}
       >
-        <span className={!selectedOption ? "text-gray-400" : ""}>{displayLabel}</span>
-        <ChevronDown 
-          size={16} 
-          className={`text-gray-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} 
+        <span className={`truncate min-w-0 ${!selectedOption ? "text-gray-400" : ""}`}>{displayLabel}</span>
+        <ChevronDown
+          size={16}
+          className={`shrink-0 ml-2 text-gray-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
         />
       </div>
 
@@ -299,11 +299,62 @@ export function Select({ label, value, onChange, options, className = "", requir
 }
 
 // ── DatePicker ────────────────────────────────────────────────────────────
-export function DatePicker({ label, value, onChange, className = "", required = false, placeholder = "Select date..." }) {
+// Parse a typed date — DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, D/M/YY or YYYY-MM-DD.
+// Returns "YYYY-MM-DD" or null when it is not a real date.
+export function parseTypedDate(text) {
+  const t = (text || "").trim();
+  let d, m, y;
+  let match = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (match) { [, y, m, d] = match; }
+  else {
+    match = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/);
+    if (!match) return null;
+    [, d, m, y] = match;
+    if (y.length === 2) y = `20${y}`;
+  }
+  const yy = parseInt(y), mm = parseInt(m), dd = parseInt(d);
+  const date = new Date(yy, mm - 1, dd);
+  if (date.getFullYear() !== yy || date.getMonth() !== mm - 1 || date.getDate() !== dd) return null;
+  return `${yy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+}
+
+const toTypedDate = (value) => {
+  if (!value) return "";
+  const [y, m, d] = String(value).slice(0, 10).split("-");
+  return y && m && d ? `${d}/${m}/${y}` : "";
+};
+
+export function DatePicker({ label, value, onChange, className = "", required = false, placeholder = "DD/MM/YYYY" }) {
   const [isOpen, setIsOpen] = useState(false);
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [view, setView] = useState("days"); // days | months | years
+  const [draft, setDraft] = useState(toTypedDate(value));
+  const [invalid, setInvalid] = useState(false);
   const containerRef = useRef(null);
+
+  // Keep the typed text in step with the selected value
+  useEffect(() => { setDraft(toTypedDate(value)); setInvalid(false); }, [value]);
+
+  const commitDraft = () => {
+    if (!draft.trim()) {
+      setInvalid(false);
+      if (value) onChange({ target: { value: "" } });
+      return;
+    }
+    const parsed = parseTypedDate(draft);
+    if (!parsed) { setInvalid(true); return; }
+    setInvalid(false);
+    if (parsed !== String(value || "").slice(0, 10)) onChange({ target: { value: parsed } });
+    else setDraft(toTypedDate(parsed));
+  };
+
+  const toggleCalendar = () => {
+    if (!isOpen && value) {
+      const d = new Date(String(value).slice(0, 10) + "T00:00:00");
+      if (!isNaN(d)) setCurrentMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+    }
+    setIsOpen(!isOpen);
+  };
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -408,7 +459,7 @@ export function DatePicker({ label, value, onChange, className = "", required = 
   };
 
   return (
-    <div className={`relative ${className}`} ref={containerRef}>
+    <div className={`relative min-w-0 ${className}`} ref={containerRef}>
       {label && (
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
           {label}{required && <span className="text-red-500 ml-1">*</span>}
@@ -416,18 +467,37 @@ export function DatePicker({ label, value, onChange, className = "", required = 
       )}
       
       <div
-        onClick={() => setIsOpen(!isOpen)}
         className={`
-          w-full px-3 py-2 rounded-xl border cursor-pointer flex items-center justify-between transition-all
-          ${isOpen 
-            ? "border-blue-500 ring-2 ring-blue-500/20 bg-white dark:bg-gray-800" 
+          w-full rounded-xl border flex items-center justify-between transition-all
+          ${invalid
+            ? "border-red-400 ring-2 ring-red-400/20 bg-white dark:bg-gray-800"
+            : isOpen
+            ? "border-blue-500 ring-2 ring-blue-500/20 bg-white dark:bg-gray-800"
             : "border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700"}
           text-gray-900 dark:text-gray-100 text-sm
         `}
       >
-        <span className={!value ? "text-gray-400" : ""}>{displayDate}</span>
-        <Calendar size={16} className="text-gray-400" />
+        <input
+          type="text"
+          inputMode="numeric"
+          value={draft}
+          placeholder={placeholder}
+          title={value ? displayDate : "Type a date (DD/MM/YYYY) or pick one"}
+          onChange={(e) => { setDraft(e.target.value); setInvalid(false); }}
+          onBlur={commitDraft}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitDraft(); } }}
+          className="w-full min-w-0 bg-transparent px-3 py-2 placeholder:text-gray-400 focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={toggleCalendar}
+          aria-label="Open calendar"
+          className="px-3 py-2 text-gray-400 hover:text-blue-500 transition flex-shrink-0"
+        >
+          <Calendar size={16} />
+        </button>
       </div>
+      {invalid && <p className="text-xs text-red-500 mt-1 pl-1">Enter a valid date as DD/MM/YYYY</p>}
 
       <AnimatePresence>
         {isOpen && (
@@ -615,24 +685,25 @@ export function Modal({ isOpen, onClose, title, children, size = "md" }) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center sm:p-4"
           onClick={onClose}
         >
+          {/* Bottom sheet on phones, centered dialog from sm up */}
           <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0.9, opacity: 0 }}
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 40, opacity: 0 }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
-            className={`${sizes[size]} w-full bg-white dark:bg-gray-800 rounded-2xl shadow-2xl`}
+            className={`${sizes[size]} w-full max-h-[92dvh] sm:max-h-[90vh] flex flex-col bg-white dark:bg-gray-800 rounded-t-2xl sm:rounded-2xl shadow-2xl`}
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between p-5 border-b border-gray-100 dark:border-gray-700">
-              <h2 className="text-lg font-bold text-gray-900 dark:text-white font-display">{title}</h2>
-              <button onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition">
+            <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-4 sm:p-5 border-b border-gray-100 dark:border-gray-700">
+              <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white font-display truncate min-w-0">{title}</h2>
+              <button type="button" onClick={onClose} className="shrink-0 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition">
                 <X size={20} />
               </button>
             </div>
-            <div className="p-5 max-h-[70vh] overflow-y-auto">{children}</div>
+            <div className="p-4 sm:p-5 flex-1 min-h-0 overflow-y-auto safe-pb">{children}</div>
           </motion.div>
         </motion.div>
       )}

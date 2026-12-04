@@ -26,6 +26,7 @@ import Quotations       from "./pages/Quotations";
 import QuotationDetail  from "./pages/QuotationDetail";
 import AMC            from "./pages/AMC";
 import AMCDetail      from "./pages/AMCDetail";
+import AmcCalendar    from "./pages/AmcCalendar";
 import Attendance       from "./pages/Attendance";
 import AttendanceDetail from "./pages/AttendanceDetail";
 import EmailSettings  from "./pages/EmailSettings";
@@ -126,6 +127,7 @@ function AppContent() {
         <Route path="/quotations/:id" element={<PL><QuotationDetail /></PL>} />
         <Route path="/amc"        element={<PL><Guarded><AMC /></Guarded></PL>} />
         <Route path="/amc/:id"    element={<PL><Guarded><AMCDetail /></Guarded></PL>} />
+        <Route path="/calendar"   element={<PL><Guarded><AmcCalendar /></Guarded></PL>} />
         <Route path="/attendance"                    element={<PL><Guarded><Attendance /></Guarded></PL>} />
         <Route path="/attendance/:employee_id"       element={<PL><Guarded><AttendanceDetail /></Guarded></PL>} />
         <Route path="/activity"   element={<PL><ActivityHistory /></PL>} />

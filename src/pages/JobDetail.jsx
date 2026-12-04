@@ -16,8 +16,9 @@ import {
 } from "lucide-react";
 import axios from "axios";
 import { useApp } from "../context/AppContext";
+import { VisitStatusBadge, VisitEditModal, PumpChecklist, fmtYmd } from "../components/visitShared";
 import {
-  PageTransition, Badge, Button, useToast, Toast, Card
+  PageTransition, Badge, Button, useToast, Toast, Card, DatePicker
 } from "../components/ui";
 
 const API_BASE_URL = "https://api.vdtil.com/api";
@@ -58,6 +59,34 @@ export default function JobDetail() {
 
   // Advance non-close
   const [advancing, setAdvancing] = useState(false);
+  const [editOpen, setEditOpen]   = useState(false);
+  const [closePumpIds, setClosePumpIds] = useState([]);
+  const [pumpEdit, setPumpEdit]   = useState(null);   // { ids, date } while correcting serviced pumps
+  const [pumpSaving, setPumpSaving] = useState(false);
+
+  // Close dialog starts with every AMC pump ticked
+  const openCloseModal = () => {
+    setVerifyImages([]);
+    setClosePumpIds((job?.amc_pumps || []).map(p => p.id));
+    setCloseModal(true);
+  };
+
+  const saveServicedPumps = async () => {
+    setPumpSaving(true);
+    try {
+      const token = localStorage.getItem("token");
+      await axios.put(`${API_BASE_URL}/jobs/${id}/pumps`,
+        { pump_ids: pumpEdit.ids, ...(pumpEdit.date ? { serviced_on: pumpEdit.date } : {}) },
+        { headers: { Authorization: `Bearer ${token}` } });
+      showToast("Pumps serviced updated");
+      setPumpEdit(null);
+      fetchJob();
+    } catch (err) {
+      showToast(err.response?.data?.message || "Could not update pumps", "error");
+    } finally {
+      setPumpSaving(false);
+    }
+  };
 
   useEffect(() => { fetchJob(); }, [id]);
 
@@ -162,7 +191,7 @@ export default function JobDetail() {
     try {
       await axios.patch(
         `${API_BASE_URL}/jobs/${id}/status`,
-        { status: "Closed" },
+        { status: "Closed", ...(job.amc_pumps?.length ? { pump_ids: closePumpIds } : {}) },
         { headers: { Authorization: `Bearer ${token}` } }
       );
       showToast("Job closed successfully!");
@@ -177,6 +206,7 @@ export default function JobDetail() {
   };
 
   const canAct = !["labour"].includes(currentUser?.role);
+  const canEditVisit = !["technician", "labour"].includes(currentUser?.role) && job?.status !== "Cancelled";
 
   if (loading) {
     return (
@@ -226,11 +256,17 @@ export default function JobDetail() {
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="font-mono text-sm text-blue-600 dark:text-blue-400 font-bold">{job.id}</span>
               <Badge label={job.status} />
+              {job.status !== "Cancelled" && <VisitStatusBadge status={job.visit_status} />}
               <Badge label={job.priority} />
               <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${PRIORITY_COLORS[job.priority] || ""}`}>{job.category}</span>
             </div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white leading-tight">{job.title}</h1>
           </div>
+          {canEditVisit && (
+            <Button variant="secondary" onClick={() => setEditOpen(true)} className="flex-shrink-0">
+              <Pencil size={14} /> Edit Visit
+            </Button>
+          )}
         </div>
 
         {/* Pipeline bar */}
@@ -265,7 +301,7 @@ export default function JobDetail() {
                 {job.closed_date && <span className="text-xs text-emerald-600 dark:text-emerald-400 ml-1">· {job.closed_date.slice(0, 10)}</span>}
               </div>
             ) : job.status === "In Progress" ? (
-              <Button className="w-full bg-emerald-600 hover:bg-emerald-700" onClick={() => { setVerifyImages([]); setCloseModal(true); }}>
+              <Button className="w-full bg-emerald-600 hover:bg-emerald-700" onClick={openCloseModal}>
                 <Camera size={16} /> Close with Verification
               </Button>
             ) : nextStatus ? (
@@ -286,12 +322,14 @@ export default function JobDetail() {
 
             {/* Key info */}
             <Card className="p-5">
-              <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">Job Details</p>
+              <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">Visit Details</p>
               <div className="grid grid-cols-2 gap-4">
                 {[
                   { icon: Building2, label: "Client",         value: job.client_name     || "—" },
+                  { icon: Building2, label: "Plant Name",     value: job.plant_name || job.amc_plant_name || "—" },
+                  { icon: MapPin,    label: "Plant Location", value: job.plant_location  || "—", wide: true },
+                  { icon: User,      label: "Client User Name", value: job.contact_person ? `${job.contact_person}${job.contact_phone ? ` · ${job.contact_phone}` : ""}` : "—" },
                   ...(job.amc_id ? [
-                    { icon: MapPin,    label: "Client Plant",   value: job.amc_plant_name  || "—" },
                     { icon: Briefcase, label: "AMC",            value: `${job.amc_id}${job.amc_title ? ` — ${job.amc_title}` : ""}` },
                   ] : []),
                   {
@@ -302,19 +340,20 @@ export default function JobDetail() {
                       : (job.technician_name || "Not Assigned"),
                   },
                   { icon: DollarSign,label: "Amount",         value: `₹${Number(job.amount || 0).toLocaleString()}` },
-                  { icon: Tag,       label: "Category",       value: job.category        || "—" },
+                  { icon: Tag,       label: "Visit Type",     value: job.category        || "—" },
                   { icon: Calendar,  label: "Raised",         value: job.raised_date     ? job.raised_date.slice(0, 10)     : "—" },
                   {
                     icon: Calendar,
-                    label: job.start_date ? "Date Range" : "Scheduled",
+                    label: job.start_date ? "Visit Dates" : "Visit Date",
                     value: job.start_date
                       ? `${job.start_date.slice(0, 10)} → ${job.end_date?.slice(0, 10) ?? ""}`
                       : (job.scheduled_date ? job.scheduled_date.slice(0, 10) : "—"),
                   },
+                  ...(job.original_visit_date ? [{ icon: Calendar, label: "Originally Planned", value: job.original_visit_date.slice(0, 10) }] : []),
                   { icon: Calendar,  label: "Closed",         value: job.closed_date     ? job.closed_date.slice(0, 10)     : "—" },
                   { icon: AlertCircle,label: "Priority",      value: job.priority        || "—" },
                 ].map(item => (
-                  <div key={item.label} className="flex items-start gap-3">
+                  <div key={item.label} className={`flex items-start gap-3 ${item.wide ? "col-span-2" : ""}`}>
                     <div className="w-8 h-8 rounded-lg bg-gray-50 dark:bg-gray-700 flex items-center justify-center flex-shrink-0 mt-0.5">
                       <item.icon size={14} className="text-gray-500 dark:text-gray-400" />
                     </div>
@@ -327,11 +366,60 @@ export default function JobDetail() {
               </div>
             </Card>
 
+            {/* Remarks */}
+            {job.remarks && (
+              <Card className="p-5">
+                <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">Remarks</p>
+                <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">{job.remarks}</p>
+              </Card>
+            )}
+
             {/* Description */}
             {job.description && (
               <Card className="p-5">
                 <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">Description</p>
                 <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">{job.description}</p>
+              </Card>
+            )}
+
+            {/* Pumps serviced (AMC visits) */}
+            {job.amc_pumps?.length > 0 && (job.status === "Closed" || job.serviced_pumps?.length > 0) && (
+              <Card className="p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
+                    Pumps Serviced ({job.serviced_pumps.length} of {job.amc_pumps.length})
+                  </p>
+                  {canEditVisit && !pumpEdit && (
+                    <button onClick={() => setPumpEdit({ ids: job.serviced_pumps.map(sp => sp.pump_id), date: job.serviced_pumps[0]?.serviced_on || "" })}
+                      className="text-xs text-blue-600 dark:text-blue-400 font-semibold flex items-center gap-1">
+                      <Pencil size={12} /> Edit
+                    </button>
+                  )}
+                </div>
+                {pumpEdit ? (
+                  <div className="space-y-3">
+                    <PumpChecklist pumps={job.amc_pumps} value={pumpEdit.ids} onChange={(ids) => setPumpEdit(pe => ({ ...pe, ids }))} />
+                    <DatePicker label="Serviced on" value={pumpEdit.date} onChange={(e) => setPumpEdit(pe => ({ ...pe, date: e.target.value }))} className="max-w-xs" />
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={saveServicedPumps} disabled={pumpSaving}>{pumpSaving ? "Saving…" : "Save"}</Button>
+                      <Button size="sm" variant="secondary" onClick={() => setPumpEdit(null)} disabled={pumpSaving}>Cancel</Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {job.amc_pumps.map(pump => {
+                      const rec = job.serviced_pumps.find(sp => sp.pump_id === pump.id);
+                      return (
+                        <div key={pump.id} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${rec ? "bg-emerald-50 dark:bg-emerald-900/20" : "bg-gray-50 dark:bg-gray-700/40"}`}>
+                          <CheckCircle size={14} className={rec ? "text-emerald-600" : "text-gray-300"} />
+                          <span className="font-mono text-xs font-bold text-gray-800 dark:text-gray-100">{pump.serial_number}</span>
+                          <span className="text-xs text-gray-500 truncate">{pump.model_number}</span>
+                          <span className="ml-auto text-xs text-gray-500">{rec ? fmtYmd(rec.serviced_on) : "Not serviced"}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </Card>
             )}
 
@@ -432,7 +520,7 @@ export default function JobDetail() {
                 {job.status === "In Progress" ? (
                   <Button
                     className="w-full bg-emerald-600 hover:bg-emerald-700"
-                    onClick={() => { setVerifyImages([]); setCloseModal(true); }}
+                    onClick={openCloseModal}
                   >
                     <Camera size={16} className="mr-2" /> Close with Verification
                   </Button>
@@ -510,6 +598,10 @@ export default function JobDetail() {
                   Photos are optional but recommended for job verification. You can close without photos.
                 </p>
               </div>
+
+              {job.amc_pumps?.length > 0 && (
+                <PumpChecklist pumps={job.amc_pumps} value={closePumpIds} onChange={setClosePumpIds} />
+              )}
 
               {/* Job pill */}
               <div className="flex items-center gap-3 bg-gray-50 dark:bg-gray-800 rounded-xl px-4 py-3">
@@ -601,6 +693,13 @@ export default function JobDetail() {
           </motion.div>
         </div>
       )}
+
+      <VisitEditModal
+        job={job}
+        isOpen={editOpen}
+        onClose={() => setEditOpen(false)}
+        onSaved={() => { showToast("Visit updated"); fetchJob(); }}
+      />
 
       {toast && <Toast message={toast.message} type={toast.type} />}
     </PageTransition>

@@ -5,6 +5,7 @@ import {
   Briefcase, Users, UserCog, DollarSign,
   TrendingUp, RefreshCw, ChevronRight, Calendar,
   Clock, FileText, CheckCircle, Star, MapPin, Phone,
+  ShieldCheck, Building2, Wrench, CalendarClock, AlertTriangle, CalendarDays,
 } from "lucide-react";
 import axios from "axios";
 import { useApp } from "../context/AppContext";
@@ -35,6 +36,93 @@ const PRIORITY_COLORS = {
   Medium:   "bg-blue-100 text-blue-700",
   Low:      "bg-gray-100 text-gray-600",
 };
+
+const fmtYmd = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "—");
+
+// ── AMC & Service overview (admin / manager dashboard) ───────────
+function AmcOverview({ overview, navigate }) {
+  if (!overview) return null;
+  const tiles = [
+    { label: "Total AMC Clients",       value: overview.total_amc_clients,           icon: Building2,     tone: "text-blue-600 bg-blue-50 dark:bg-blue-900/20",       to: "/amc" },
+    { label: "Total AMC Pumps",         value: overview.total_amc_pumps,             icon: Wrench,        tone: "text-indigo-600 bg-indigo-50 dark:bg-indigo-900/20", to: "/amc" },
+    { label: "Upcoming AMC Visits",     value: overview.upcoming_amc_visits,         icon: CalendarClock, tone: "text-sky-600 bg-sky-50 dark:bg-sky-900/20",          to: "/calendar", hint: "next 30 days" },
+    { label: "Pending Visits",          value: overview.pending_visits,              icon: Clock,         tone: "text-red-600 bg-red-50 dark:bg-red-900/20",          to: "/jobs" },
+    { label: "Completed Visits",        value: overview.completed_visits_this_year,  icon: CheckCircle,   tone: "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20", to: "/jobs", hint: `this year · ${overview.completed_visits_this_month} this month` },
+    { label: "AMC Expiring Soon",       value: overview.amc_expiring_soon,           icon: AlertTriangle, tone: "text-orange-600 bg-orange-50 dark:bg-orange-900/20", to: "/amc" },
+    { label: "Pending Service Visits",  value: overview.pending_service_visits,      icon: ShieldCheck,   tone: "text-amber-600 bg-amber-50 dark:bg-amber-900/20",    to: "/jobs", hint: "service & breakdown" },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h3 className="font-bold text-gray-800 dark:text-white font-display">AMC & Service Overview</h3>
+        <button onClick={() => navigate("/calendar")} className="text-xs text-blue-600 hover:text-blue-700 font-semibold flex items-center gap-1">
+          <CalendarDays size={13} /> AMC Calendar <ChevronRight size={13} />
+        </button>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+        {tiles.map((t) => (
+          <button key={t.label} onClick={() => navigate(t.to)}
+            className="text-left bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-3 hover:shadow-md transition">
+            <div className={`w-8 h-8 rounded-lg flex items-center justify-center mb-2 ${t.tone}`}>
+              <t.icon size={15} />
+            </div>
+            <p className="text-xl font-bold text-gray-900 dark:text-white tabular-nums">{t.value ?? 0}</p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-tight">{t.label}</p>
+            {t.hint && <p className="text-[10px] text-gray-400 mt-0.5">{t.hint}</p>}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card className="p-5">
+          <h4 className="font-semibold text-gray-800 dark:text-white text-sm mb-3">Upcoming AMC Visits</h4>
+          {!overview.upcoming_visits?.length ? (
+            <p className="text-sm text-gray-400">No upcoming AMC visits.</p>
+          ) : (
+            <div className="divide-y divide-gray-100 dark:divide-gray-700">
+              {overview.upcoming_visits.map((v) => (
+                <button key={v.id} onClick={() => navigate(`/jobs/${v.id}`)}
+                  className="w-full text-left py-2.5 flex items-center gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/30 rounded-lg px-1">
+                  <div className="w-12 text-center flex-shrink-0">
+                    <p className="text-sm font-bold text-blue-600 dark:text-blue-400">{fmtYmd(v.visit_date).slice(0, 5)}</p>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{v.client_name}{v.plant_name ? ` · ${v.plant_name}` : ""}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{v.technician_names || "Technician not assigned"}</p>
+                  </div>
+                  <span className="text-[11px] text-gray-400 flex-shrink-0">{v.visit_status}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </Card>
+        <Card className="p-5">
+          <h4 className="font-semibold text-gray-800 dark:text-white text-sm mb-3">AMC Contracts Expiring Soon</h4>
+          {!overview.expiring_contracts?.length ? (
+            <p className="text-sm text-gray-400">No contracts expiring soon.</p>
+          ) : (
+            <div className="divide-y divide-gray-100 dark:divide-gray-700">
+              {overview.expiring_contracts.map((a) => (
+                <button key={a.id} onClick={() => navigate(`/amc/${a.id}`)}
+                  className="w-full text-left py-2.5 flex items-center gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/30 rounded-lg px-1">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{a.client_name}{a.plant_name ? ` · ${a.plant_name}` : ""}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{a.id} — {a.title}</p>
+                  </div>
+                  <div className="text-right flex-shrink-0">
+                    <p className="text-xs font-semibold text-orange-600">{a.days_left} days</p>
+                    <p className="text-[11px] text-gray-400">{fmtYmd(a.end_date)}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
 
 const CustomTooltip = ({ active, payload, label }) => {
   if (!active || !payload?.length) return null;
@@ -158,7 +246,7 @@ export default function Dashboard() {
 // Admin / Manager Dashboard
 // ─────────────────────────────────────────────────────────────
 function AdminDashboard({ data, navigate, onRefresh }) {
-  const { stats, job_status_breakdown, monthly_stats, revenue_trend, quick_overview, recent_jobs } = data;
+  const { stats, amc_overview, job_status_breakdown, monthly_stats, revenue_trend, quick_overview, recent_jobs } = data;
 
   const barData = (monthly_stats || []).map(m => ({
     month: m.month.replace(" 20", " '"), jobs: m.jobs_raised, completed: m.jobs_completed, revenue: m.revenue,
@@ -192,6 +280,8 @@ function AdminDashboard({ data, navigate, onRefresh }) {
             </motion.div>
           ))}
         </div>
+
+        <AmcOverview overview={amc_overview} navigate={navigate} />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <Card className="col-span-1 lg:col-span-2 p-5">
